@@ -141,6 +141,16 @@ public abstract class LLMOpenAIClientMixin {
     }
 
     /**
+     * 复刻 TLM 1.5.3 的 {@code LLMClient.handleResponse}，来源固定提交：
+     * Forge {@code 8a3ac5e9eacf0c6d63adf8832949f3ce81484fe6}，NeoForge
+     * {@code 773681fb07f154159c8f065e8b3066fb7b7d7a1e}。
+     * 上游先处理请求异常；成功状态由 {@code isSuccessful(response)} 判断，成功后用 Gson
+     * 解析 JSON 并调用成功回调；HTTP 错误与 {@code JsonSyntaxException} 分别进入失败分支。
+     * 本模组按 2xx 复刻成功判断，并把请求异常、HTTP 错误、JSON 错误三类失败统一交给
+     * {@code ProtocolHttpBridge.dispatchFailure}；HTTP 错误正文通过 {@code reportedBody(response)}
+     * 使用截断后的对外上报文本。
+     * 升级 TLM 时需复核方法描述符、成功判断、错误码与回调语义。
+     * <p>
      * handleResponse 是 {@code LLMClient} 接口的默认方法，其字节码只存在于接口内，
      * 实现类 {@link LLMOpenAIClient} 未声明该方法——按 {@code method="handleResponse"} 注入
      * 会被 Mixin 注入器忽略（目标类无该方法），required:true 下直接注入失败。
