@@ -7,6 +7,9 @@
     "LLMOpenAIClientMixin",
     "LLMCallbackMixin",
     "MaidAIChatManagerMixin",
+    "MaidAIChatDataMixin",
+    "SyncMaidAIDataMixin",
+    "SaveMaidAIDataMixin",
     "HistorySummaryManagerInvoker",
     "HistorySummaryResultMixin"
   ],
