@@ -85,7 +85,12 @@ public final class MaidLlmRouting {
      * 已持有的客户端仍可发送：站点启用且具备发送请求所需的有效模型。
      */
     public static boolean isUsableClientSite(LLMSite site) {
-        if (site == null || !site.enabled()) {
+        if (site == null) {
+            return false;
+        }
+        // client 直接绑定创建时的站点对象；删除或保存替换后，同 ID 的新对象也不得沿用旧 URL/凭据。
+        LLMSite registered = AvailableSites.getLLMSite(site.id());
+        if (registered != site || !site.enabled()) {
             return false;
         }
         return !(site instanceof SupportModelSelect select) || StringUtils.isNotBlank(firstModel(select));
