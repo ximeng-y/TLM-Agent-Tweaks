@@ -44,6 +44,17 @@ import java.util.Set;
  * 每行模型删除按钮左侧，不再占用底部原生按钮行。原始输入框、模型区、滚动、
  * 添加/保存/返回按钮布局保持不变。
  * <p>
+ * 布局基于 TLM 1.5.3 的 {@code LLMSiteEditorScreen}，来源
+ * {@code init/addInput/renderInputField/createRows}，Forge 固定提交
+ * {@code 8a3ac5e9eacf0c6d63adf8832949f3ce81484fe6}。面板固定 400x230 并居中，
+ * 输入区 left=startX+12，contentWidth=376：站点 ID 槽宽 124；URL 槽从 left+132
+ * 开始、宽 244；秘钥槽 y=startY+65、宽 376。{@code addInput} 将 EditBox 横向内缩
+ * 12（左右各 6px），{@code renderInputField} 再按输入框位置绘制槽背景。模型区从
+ * startY+104 开始，{@code createRows} 按 22px 行距创建模型行：名称框从 left+6
+ * 开始，原生思考按钮在 right-86 处为 60x18，删除按钮在 right-24 处为 18x18。
+ * 底部按钮 y=startY+206：添加模型在 left 处为 96x20，保存在 startX+200 处为
+ * 90x20，返回在 startX+298 处为 90x20。升级 TLM 时核对上述尺寸、字段和布局。
+ * <p>
  * 注入点选 TLM 自有私有方法 {@code createRows}（而非原版 {@code init}）：生产环境会把覆写
  * 原版的方法重命名为 SRG 名，TLM 自有方法名保持可读。{@code createRows} 在 {@code init} 内、
  * 三个输入框都已建好之后被调用，因此此处能同时拿到输入框与模型行。

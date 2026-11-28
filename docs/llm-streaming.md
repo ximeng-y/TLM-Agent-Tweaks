@@ -44,8 +44,11 @@ TLM 原有接口（`LLMOpenAIClient#chat` / `LLMCallback`），消息、工具�
    已建立连接、服务端只是不对流式请求回响应（流式端点挂起、网关对 SSE 挂起）就属于这种
    情形，此时普通请求常常是通的，回退是唯一能拿回成功响应的路径。
 
-只有在服务端**明确**不支持流式时才回退的分工见上表；`retry.enabled=false` 时响应头前失败
-不重发，直接落到第 3 条的回退。
+这三种情况共享一次非流式回退额度；`retry.enabled=false` 时响应头前失败
+不进行流式重发，直接落到第 3 条的回退。
+
+`retry.enabled` 目前只能编辑 `config/tlm_agent_tweaks-common.toml` 修改，
+游戏内配置页没有该开关。关闭自动重试不影响上述非流式回退。
 
 以下情况**不进行非流式重试**：
 
@@ -79,7 +82,11 @@ TLM 原有接口（`LLMOpenAIClient#chat` / `LLMCallback`），消息、工具�
 ## 思考链气泡显示
 
 增量事件中只有**思考增量**会被转发到客户端，用于「少女思考中」等待气泡内的单行滚动
-展示（见 [docs/thinking-bubble.md](thinking-bubble.md)）。该展示是纯视觉层：
+展示（见 [docs/thinking-bubble.md](thinking-bubble.md)）。
+
+`ProtocolStreamListener` 分别向 `ProtocolStreamHub` 和 `ThinkingDisplayService`
+派发事件：前者提供只读订阅，后者负责思考状态与客户端网络下发，客户端收到状态后更新气泡。
+思考展示不通过订阅 `ProtocolStreamHub` 实现。该展示是纯视觉层：
 
 - 不向聊天栏、历史记录或 TTS 注入任何增量文本，模型的**答案**增量不参与显示；
 - 响应头前失败的流式重发成功后，思考从空窗口继续滚动：重发仍是流式，`REASONING_DELTA`
