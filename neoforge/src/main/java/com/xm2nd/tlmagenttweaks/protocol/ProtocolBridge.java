@@ -82,7 +82,7 @@ public final class ProtocolBridge {
     public static String encodeBody(LLMOpenAISite site, Gson gson, Object canonicalRequest, LLMCallback callback) {
         String canonicalJson = gson.toJson(canonicalRequest);
         SiteProtocol protocol = protocolOf(site);
-        ThinkingChoice choice = resolveThinkingChoice(site, callback);
+        ThinkingChoice choice = resolveThinkingChoice(site, callback, requestModel(canonicalJson));
         if (protocol == SiteProtocol.CHAT_COMPLETIONS) {
             return choice == null ? canonicalJson : rewriteBody(protocol, canonicalJson, callback, choice);
         }
@@ -102,12 +102,11 @@ public final class ProtocolBridge {
      * 汇总该次请求的思考决定：站点没给模型配置思考项、或女仆没做过（仍有效的）选择时返回
      * {@code null}，请求保持 TLM 原样。
      */
-    private static ThinkingChoice resolveThinkingChoice(LLMOpenAISite site, LLMCallback callback) {
+    private static ThinkingChoice resolveThinkingChoice(LLMOpenAISite site, LLMCallback callback, String model) {
         if (!(site instanceof ProtocolLLMSite protocolSite) || callback == null
                 || callback.getMaid() == null) {
             return null;
         }
-        String model = callback.getMaid().getAiChatManager().getLLMModel();
         ModelThinkingConfig config = protocolSite.thinkingConfigs().get(model);
         if (config == null || !config.configured()) {
             return null;
@@ -126,6 +125,20 @@ public final class ProtocolBridge {
             return null;
         }
         return choice;
+    }
+
+    private static String requestModel(String canonicalJson) {
+        try {
+            JsonObject canonical = JsonParser.parseString(canonicalJson).getAsJsonObject();
+            if (!canonical.has("model") || !canonical.get("model").isJsonPrimitive()
+                    || !canonical.getAsJsonPrimitive("model").isString()) {
+                return "";
+            }
+            return canonical.get("model").getAsString();
+        } catch (RuntimeException ignored) {
+            // 编码阶段仍走原有错误处理；模型缺失时本轮不注入思考参数。
+            return "";
+        }
     }
 
     /**
