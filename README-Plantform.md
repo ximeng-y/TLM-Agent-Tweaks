@@ -111,6 +111,9 @@ URL 支持两种填写方式：
 - **管理员权限等级**：默认 OP 2 级
 - **记录摘要请求**：默认开启，将历史压缩摘要的用量计入统计
 
+`retry.enabled` 目前只能编辑 `config/tlm_agent_tweaks-common.toml` 修改，游戏内没有该开关。
+以上四项是 Cloth 配置页选项，不包含其它界面中的思考链显示、私聊及全局可见等设置。
+
 ### 自动重试与流式回退
 
 自动重试默认开启：
@@ -254,6 +257,9 @@ With Cloth Config installed, open the **AI features → Agent Tweaks** section i
 - **Enable token statistics**: On by default
 - **Stats view permission level**: OP level 2 by default
 - **Count summary requests in stats**: On by default; includes usage from chat history compression summaries
+
+`retry.enabled` can currently only be changed in `config/tlm_agent_tweaks-common.toml`; there is no in-game toggle.
+The four options above belong to the Cloth Config page; reasoning display, private chat, and global visibility are configured in other screens.
 
 ### Automatic retries and streaming fallback
 

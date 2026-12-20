@@ -57,15 +57,19 @@ forge/      Forge 1.20.1 薄壳：同上一套职责，Java 17 + ForgeGradle 6
 
 ## 配置
 
-`config/tlm_agent_tweaks-common.toml`（也可在游戏内 TLM 设置页 → AI 功能 → AI 功能增强 中修改）：
+`config/tlm_agent_tweaks-common.toml`：
 
-| 键 | 默认 | 说明 |
-| --- | --- | --- |
-| `compress.manualThresholdK` | `8` | 手动压缩阈值（K token） |
-| `stats.enabled` | `true` | token 统计总开关 |
-| `stats.adminPermissionLevel` | `2` | 查看统计/设置价格所需 OP 等级 |
-| `stats.recordSummaryCalls` | `true` | 压缩摘要请求是否计入统计 |
-| `retry.enabled` | `true` | 请求失败自动重试总开关（关闭后无重试、无站点冷却、无传输重试，也不再有回退已发出的气泡提示；流式断流改用非流式重发不受影响） |
+| 键 | 默认 | 说明 | 修改入口 |
+| --- | --- | --- | --- |
+| `compress.manualThresholdK` | `8` | 手动压缩阈值（K token） | 配置文件或 Cloth 配置页 |
+| `stats.enabled` | `true` | token 统计总开关 | 配置文件或 Cloth 配置页 |
+| `stats.adminPermissionLevel` | `2` | 查看统计/设置价格所需 OP 等级 | 配置文件或 Cloth 配置页 |
+| `stats.recordSummaryCalls` | `true` | 压缩摘要请求是否计入统计 | 配置文件或 Cloth 配置页 |
+| `retry.enabled` | `true` | 请求失败自动重试总开关（关闭后无重试、无站点冷却、无传输重试，也不再有回退已发出的气泡提示；流式断流改用非流式重发不受影响） | 仅配置文件 |
+
+安装 Cloth Config 后，前四项也可在游戏内 TLM 设置页 → AI 功能 → AI 功能增强 中修改。
+`retry.enabled` 目前没有游戏内开关；上表中的四项是 Cloth 配置页选项，
+不包含其它界面中的思考链显示、私聊及全局可见等设置。
 
 客户端本地配置 `config/tlm_agent_tweaks-client.toml`（仅客户端，不同步到服务器）：
 

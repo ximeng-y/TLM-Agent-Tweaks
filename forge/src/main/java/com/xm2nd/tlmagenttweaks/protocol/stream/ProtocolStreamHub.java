@@ -12,8 +12,12 @@ import java.util.function.Consumer;
  * 服务端只读流式增量事件中心。
  * <p>
  * 所有导出请求的增量、回退、完成、失败、取消都会经过这里。订阅者只能读，
- * 不能影响聚合结果；订阅者抛出的异常一律隔离。客户端的网络与展示（#2）尚未实现，
- * 本类只提供订阅入口，不主动向聊天/气泡/TTS 注入任何内容。
+ * 不能影响聚合结果；订阅者抛出的异常一律隔离。本类只把请求上下文与事件交给订阅方，
+ * 不主动向聊天/气泡/TTS 注入任何内容。
+ * <p>
+ * {@link ProtocolStreamListener} 会把同一批事件分别派发给本类和
+ * {@link com.xm2nd.tlmagenttweaks.thinking.ThinkingDisplayService}；思考展示由后者
+ * 向客户端下发状态，不通过订阅本类实现。
  */
 public final class ProtocolStreamHub {
     private static final List<Consumer<ProtocolStreamEvent>> SUBSCRIBERS = new CopyOnWriteArrayList<>();
