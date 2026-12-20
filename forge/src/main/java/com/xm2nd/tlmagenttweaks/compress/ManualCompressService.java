@@ -7,6 +7,7 @@ import com.xm2nd.tlmagenttweaks.Config;
 import com.xm2nd.tlmagenttweaks.TlmAgentTweaks;
 import com.xm2nd.tlmagenttweaks.mixin.HistorySummaryManagerInvoker;
 import com.xm2nd.tlmagenttweaks.mixin.HistorySummaryResultMixin;
+import com.xm2nd.tlmagenttweaks.model.MaidLlmRouting;
 import com.xm2nd.tlmagenttweaks.network.CompressHistoryResultPayload;
 import com.xm2nd.tlmagenttweaks.network.CompressHistoryStatePayload;
 import com.xm2nd.tlmagenttweaks.network.TweakPackets;
@@ -45,8 +46,13 @@ public final class ManualCompressService {
         }
         MaidAIChatManager manager = maid.getAiChatManager();
         boolean running = manager.historySummaryRunning;
+        CompoundTag aiData = new CompoundTag();
+        if (!running) {
+            aiData = manager.writeToTag(new CompoundTag());
+            MaidLlmRouting.projectUiSelection(aiData, manager, player.getUUID());
+        }
         TweakPackets.sendToPlayer(player, new CompressHistoryStatePayload(entityId, running,
-                running ? new CompoundTag() : manager.writeToTag(new CompoundTag())));
+                aiData));
     }
 
     public static void handleRequest(ServerPlayer player, int entityId) {
@@ -85,7 +91,11 @@ public final class ManualCompressService {
                     // null：网络失败或 LLM 返回空白摘要，未走到 completeHistorySummary
                     Boolean result = summaryResult.tlmAgentTweaks$peekLastSummaryResult();
                     boolean ok = Boolean.TRUE.equals(result);
-                    CompoundTag aiData = ok ? manager.writeToTag(new CompoundTag()) : new CompoundTag();
+                    CompoundTag aiData = new CompoundTag();
+                    if (ok) {
+                        aiData = manager.writeToTag(new CompoundTag());
+                        MaidLlmRouting.projectUiSelection(aiData, manager, player.getUUID());
+                    }
                     TweakPackets.sendToPlayer(player, new CompressHistoryResultPayload(
                             ok, ok ? "" : reasonKey(manager, result), 0, 0, entityId, aiData));
                 });

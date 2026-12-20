@@ -1,6 +1,7 @@
 package com.xm2nd.tlmagenttweaks.mixin;
 
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.LLMCallback;
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatManager;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.ITool;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.ResponseCallback;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.LLMOpenAIClient;
@@ -14,12 +15,14 @@ import com.xm2nd.tlmagenttweaks.common.TokenStatsHttpResponse;
 import com.xm2nd.tlmagenttweaks.common.protocol.ProtocolException;
 import com.xm2nd.tlmagenttweaks.common.protocol.SiteProtocol;
 import com.xm2nd.tlmagenttweaks.common.stream.HttpStringResponse;
+import com.xm2nd.tlmagenttweaks.model.MaidLlmRouting;
 import com.xm2nd.tlmagenttweaks.protocol.ProtocolBridge;
 import com.xm2nd.tlmagenttweaks.protocol.stream.ProtocolHttpBridge;
 import com.xm2nd.tlmagenttweaks.stats.TokenStatsService;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.server.level.ServerLevel;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -53,6 +56,27 @@ public abstract class LLMOpenAIClientMixin {
     @Shadow
     protected abstract void handle(LLMCallback callback, HttpResponse<String> response,
                                    Throwable throwable, HttpRequest request);
+
+    @Inject(method = "chat", at = @At("HEAD"), cancellable = true, remap = false)
+    private void tlmAgentTweaks$rejectUnavailableSite(LLMCallback callback, CallbackInfo ci) {
+        EntityMaid maid = callback.getMaid();
+        if (maid == null || !(maid.level() instanceof ServerLevel)
+                || MaidLlmRouting.isUsableClientSite(this.site)) {
+            return;
+        }
+        ProtocolHttpBridge.dispatchFailure(callback, null,
+                new IllegalStateException("LLM site is disabled or has no available model"),
+                ErrorCode.REQUEST_SENDING_ERROR);
+        ci.cancel();
+    }
+
+    @Redirect(method = "chat", remap = false,
+            at = @At(value = "INVOKE",
+                    target = "Lcom/github/tartaricacid/touhoulittlemaid/ai/manager/entity/"
+                            + "MaidAIChatManager;getLLMModel()Ljava/lang/String;"))
+    private String tlmAgentTweaks$resolveClientModel(MaidAIChatManager manager, LLMCallback callback) {
+        return MaidLlmRouting.modelForSite(this.site, manager.llmSite, manager.llmModel);
+    }
 
     @Redirect(method = "chat", at = @At(value = "INVOKE",
             target = "java/net/URI.create(Ljava/lang/String;)Ljava/net/URI;"))
