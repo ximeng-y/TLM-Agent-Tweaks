@@ -121,16 +121,18 @@ public class PriceConfigScreen extends Screen {
             refillBoxes();
         }
 
-        // 保存 / 清除 / 返回
-        this.saveButton = this.addRenderableWidget(new FlatColorButton(
-                contentLeft, this.panelBottom - 28, 80, 18,
-                Component.translatable("gui.tlm_agent_tweaks.price.save"), b -> save(false)));
-        this.clearButton = this.addRenderableWidget(new FlatColorButton(
-                contentLeft + 88, this.panelBottom - 28, 80, 18,
-                Component.translatable("gui.tlm_agent_tweaks.price.clear"), b -> save(true)));
+        // 右上角关闭按钮
         this.addRenderableWidget(new FlatColorButton(
+                this.panelRight - 24, this.panelTop + 10, 16, 16,
+                Component.literal("×"), b -> this.onClose()));
+
+        // 左下角清除价格，右下角保存
+        this.clearButton = this.addRenderableWidget(new FlatColorButton(
+                contentLeft, this.panelBottom - 28, 80, 18,
+                Component.translatable("gui.tlm_agent_tweaks.price.clear"), b -> save(true)));
+        this.saveButton = this.addRenderableWidget(new FlatColorButton(
                 contentRight - 80, this.panelBottom - 28, 80, 18,
-                Component.translatable("gui.tlm_agent_tweaks.stats.back"), b -> this.onClose()));
+                Component.translatable("gui.tlm_agent_tweaks.price.save"), b -> save(false)));
         updateButtons();
     }
 

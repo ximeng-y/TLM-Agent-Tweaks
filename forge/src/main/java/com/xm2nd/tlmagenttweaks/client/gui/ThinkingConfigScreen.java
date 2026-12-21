@@ -27,6 +27,7 @@ public class ThinkingConfigScreen extends Screen {
     private static final int PANEL_WIDTH = 264;
     private static final int PANEL_HEIGHT = 210;
     private static final int TITLE_HEIGHT = 20;
+    private static final int CLOSE_BUTTON_SIZE = 16;
     /** 1.20.1 原生 Checkbox 贴图高度固定为 20px，行距留出 2px 间隙避免边框紧贴 */
     private static final int CHECKBOX_HEIGHT = 20;
     private static final int LEVEL_ROW_HEIGHT = 22;
@@ -43,6 +44,9 @@ public class ThinkingConfigScreen extends Screen {
     private int panelRight;
     private int panelTop;
     private int panelBottom;
+    private boolean currentToggle;
+    private Set<ThinkingLevel> currentLevels;
+    private long appliedTimestamp = -1;
 
     public ThinkingConfigScreen(Screen parent, String model, ModelThinkingConfig current,
                                 Consumer<ModelThinkingConfig> onApply) {
@@ -51,15 +55,24 @@ public class ThinkingConfigScreen extends Screen {
         this.model = model == null ? "" : model;
         ModelThinkingConfig config = current == null ? ModelThinkingConfig.unconfigured() : current;
         this.onApply = onApply;
-        this.initialToggle = config.toggleAllowed();
-        this.initialLevels = config.levels();
+        this.currentToggle = config.toggleAllowed();
+        this.currentLevels = new LinkedHashSet<>(config.levels());
     }
-
-    private final boolean initialToggle;
-    private final Set<ThinkingLevel> initialLevels;
 
     @Override
     protected void init() {
+        // 窗口缩放重建控件前同步当前勾选态，避免已修改的选项被还原
+        if (this.toggleCheckbox != null) {
+            this.currentToggle = this.toggleCheckbox.selected();
+            Set<ThinkingLevel> selected = new LinkedHashSet<>();
+            for (int i = 0; i < this.levelBoxes.length; i++) {
+                Checkbox box = this.levelBoxes[i];
+                if (box != null && box.selected()) {
+                    selected.add(this.boxLevels[i]);
+                }
+            }
+            this.currentLevels = selected;
+        }
         this.clearWidgets();
 
         int panelWidth = Math.min(PANEL_WIDTH, Math.max(220, this.width - 24));
@@ -72,9 +85,15 @@ public class ThinkingConfigScreen extends Screen {
         int contentLeft = this.panelLeft + 12;
         int columnLeft = this.panelLeft + panelWidth / 2 + 4;
 
+        // 标题栏右上角取消（关闭）按钮
+        this.addRenderableWidget(new FlatColorButton(
+                this.panelRight - CLOSE_BUTTON_SIZE - 2, this.panelTop + 2,
+                CLOSE_BUTTON_SIZE, CLOSE_BUTTON_SIZE,
+                Component.literal("×"), b -> this.onClose()));
+
         this.toggleCheckbox = this.addRenderableWidget(new Checkbox(
                 contentLeft, this.panelTop + TITLE_HEIGHT + 16, panelWidth / 2 - 16, CHECKBOX_HEIGHT,
-                Component.translatable("gui.tlm_agent_tweaks.thinking.toggle_allowed"), this.initialToggle));
+                Component.translatable("gui.tlm_agent_tweaks.thinking.toggle_allowed"), this.currentToggle));
 
         ThinkingLevel[] levels = ThinkingLevel.values();
         for (int i = 0; i < levels.length; i++) {
@@ -83,18 +102,26 @@ public class ThinkingConfigScreen extends Screen {
                     columnLeft, this.panelTop + TITLE_HEIGHT + 4 + i * LEVEL_ROW_HEIGHT,
                     panelWidth / 2 - 16, CHECKBOX_HEIGHT,
                     Component.translatable("gui.tlm_agent_tweaks.thinking.level." + level.id()),
-                    this.initialLevels.contains(level)));
+                    this.currentLevels.contains(level)));
         }
 
+        Component applyLabel = Component.translatable("gui.tlm_agent_tweaks.thinking.apply");
+        Component applyAndExitLabel = Component.translatable("gui.tlm_agent_tweaks.thinking.apply_and_exit");
+        int applyWidth = Math.max(44, this.font.width(applyLabel) + 12);
+        int applyAndExitWidth = Math.max(64, this.font.width(applyAndExitLabel) + 12);
+        int applyAndExitX = this.panelRight - 4 - applyAndExitWidth;
+        int applyX = applyAndExitX - 4 - applyWidth;
+
+        // 右下角：左侧「应用」，右侧「应用并退出」
         this.addRenderableWidget(new FlatColorButton(
-                this.panelRight - 104, this.panelBottom - 26, 48, 16,
-                Component.translatable("gui.tlm_agent_tweaks.thinking.cancel"), b -> this.onClose()));
+                applyX, this.panelBottom - 26, applyWidth, 16,
+                applyLabel, b -> this.applyConfig(false)));
         this.addRenderableWidget(new FlatColorButton(
-                this.panelRight - 52, this.panelBottom - 26, 48, 16,
-                Component.translatable("gui.tlm_agent_tweaks.thinking.confirm"), b -> this.confirm()));
+                applyAndExitX, this.panelBottom - 26, applyAndExitWidth, 16,
+                applyAndExitLabel, b -> this.applyConfig(true)));
     }
 
-    private void confirm() {
+    private void applyConfig(boolean closeAfter) {
         boolean toggleAllowed = this.toggleCheckbox != null && this.toggleCheckbox.selected();
         Set<ThinkingLevel> levels = new LinkedHashSet<>();
         for (int i = 0; i < this.levelBoxes.length; i++) {
@@ -103,13 +130,25 @@ public class ThinkingConfigScreen extends Screen {
                 levels.add(this.boxLevels[i]);
             }
         }
-        if (levels.isEmpty()) {
+        boolean fallbackApplied = levels.isEmpty();
+        if (fallbackApplied) {
             levels.add(ThinkingLevel.DEFAULT);
         }
+        this.currentToggle = toggleAllowed;
+        this.currentLevels = new LinkedHashSet<>(levels);
         if (this.onApply != null) {
             this.onApply.accept(new ModelThinkingConfig(toggleAllowed, levels));
         }
-        this.onClose();
+        if (closeAfter) {
+            this.onClose();
+            return;
+        }
+        this.appliedTimestamp = System.currentTimeMillis();
+        // 全不选兜底为 default 时刷新勾选框，保持界面与实际应用配置一致
+        if (fallbackApplied) {
+            this.toggleCheckbox = null;
+            this.init();
+        }
     }
 
     @Override
@@ -124,21 +163,29 @@ public class ThinkingConfigScreen extends Screen {
         graphics.fillGradient(this.panelLeft, this.panelTop, this.panelRight, this.panelTop + TITLE_HEIGHT,
                 0xFF3A3A55, 0xFF3A3A55);
 
-        graphics.drawString(this.font, truncate(this.model), this.panelLeft + 8,
+        int columnLeft = this.panelLeft + (this.panelRight - this.panelLeft) / 2 + 4;
+        int modelMaxWidth = Math.max(20, columnLeft - (this.panelLeft + 8) - 4);
+        graphics.drawString(this.font, truncate(this.model, modelMaxWidth), this.panelLeft + 8,
                 this.panelTop + 6, 0xFFF3EFE0);
 
-        graphics.drawString(this.font,
-                Component.translatable("gui.tlm_agent_tweaks.thinking.levels_label"),
-                this.panelLeft + (this.panelRight - this.panelLeft) / 2 + 4,
-                this.panelTop + TITLE_HEIGHT - 12, 0xFF777777);
+        // 右侧列标题避让右上角关闭按钮
+        int levelsLabelMaxWidth = Math.max(20, this.panelRight - CLOSE_BUTTON_SIZE - 6 - columnLeft);
+        String levelsLabel = Component.translatable("gui.tlm_agent_tweaks.thinking.levels_label").getString();
+        graphics.drawString(this.font, truncate(levelsLabel, levelsLabelMaxWidth),
+                columnLeft, this.panelTop + 6, 0xFFAAAAAA);
+
+        if (this.appliedTimestamp > 0 && System.currentTimeMillis() - this.appliedTimestamp < 2000) {
+            graphics.drawString(this.font,
+                    Component.translatable("gui.tlm_agent_tweaks.thinking.applied"),
+                    this.panelLeft + 12, this.panelBottom - 22, 0xFF77DD77);
+        }
 
         for (Renderable renderable : this.renderables) {
             renderable.render(graphics, mouseX, mouseY, partialTick);
         }
     }
 
-    private String truncate(String text) {
-        int maxWidth = this.panelRight - this.panelLeft - 16;
+    private String truncate(String text, int maxWidth) {
         if (this.font.width(text) <= maxWidth) {
             return text;
         }
