@@ -69,6 +69,36 @@ public final class ThinkingSliderOptions {
     }
 
     /**
+     * 查找已存选择在当前滑块档位列表中的索引；无记录或旧记录已不在允许范围内时返回 {@code -1}。
+     */
+    public static int findStoredIndex(ModelThinkingConfig config, List<Option> options,
+                                      boolean hasStored, boolean storedEnabled, ThinkingLevel storedLevel) {
+        if (!hasStored || options == null || options.isEmpty()) {
+            return -1;
+        }
+        if (!storedEnabled) {
+            if (config != null && config.toggleAllowed()) {
+                for (int i = 0; i < options.size(); i++) {
+                    if (!options.get(i).enabled()) {
+                        return i;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (storedLevel == null) {
+            return -1;
+        }
+        for (int i = 0; i < options.size(); i++) {
+            Option option = options.get(i);
+            if (option.enabled() && option.level() == storedLevel) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
      * 解析滑块打开时的初始选中索引：优先回显女仆已存且仍在允许范围内的选择；
      * 无记录或旧记录失效时，优先回退到开启态的 {@link ThinkingLevel#DEFAULT}，
      * 其次取首个开启态档位。
@@ -78,23 +108,9 @@ public final class ThinkingSliderOptions {
         if (options == null || options.isEmpty()) {
             return -1;
         }
-        if (hasStored) {
-            if (!storedEnabled) {
-                if (config != null && config.toggleAllowed()) {
-                    for (int i = 0; i < options.size(); i++) {
-                        if (!options.get(i).enabled()) {
-                            return i;
-                        }
-                    }
-                }
-            } else if (storedLevel != null) {
-                for (int i = 0; i < options.size(); i++) {
-                    Option option = options.get(i);
-                    if (option.enabled() && option.level() == storedLevel) {
-                        return i;
-                    }
-                }
-            }
+        int storedIndex = findStoredIndex(config, options, hasStored, storedEnabled, storedLevel);
+        if (storedIndex >= 0) {
+            return storedIndex;
         }
         for (int i = 0; i < options.size(); i++) {
             Option option = options.get(i);
@@ -108,6 +124,94 @@ public final class ThinkingSliderOptions {
             }
         }
         return 0;
+    }
+
+    /**
+     * 汇总服务端某次请求实际生效的思考选择：
+     * <ol>
+     *   <li>未配置模型思考项时返回 {@code null}，请求保持上游原样；</li>
+     *   <li>女仆存在匹配当前模型且符合管理员配置约束的存档时直接生效；</li>
+     *   <li>无有效存档时，若管理员配置为不可开关且仅允许唯一非 {@code default} 档位
+     *       （聊天列表不展示滑块入口），则直接应用该唯一档位；其余情况返回 {@code null}。</li>
+     * </ol>
+     */
+    public static ThinkingChoice resolveEffectiveChoice(ModelThinkingConfig config, ThinkingChoice stored) {
+        if (config == null || !config.configured()) {
+            return null;
+        }
+        if (stored != null) {
+            boolean valid = (!stored.enabled() && config.toggleAllowed())
+                    || (stored.enabled() && config.allows(stored.level()));
+            if (valid) {
+                return stored;
+            }
+        }
+        if (!config.toggleAllowed() && config.levels().size() == 1) {
+            ThinkingLevel only = config.levels().iterator().next();
+            if (only != ThinkingLevel.DEFAULT) {
+                return new ThinkingChoice(true, only);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 滑块面板定位结果。
+     */
+    public record PopoverPosition(int x, int y) {
+    }
+
+    /**
+     * 计算内联滑块面板的位置：优先放在列表右侧，放不下时改到列表左侧；
+     * 两侧均不足时依次尝试列表下方、上方，以及锚定行下方、上方，避免盖住模型行尾按钮。
+     */
+    public static PopoverPosition placePopover(int popupX, int popupY, int popupWidth, int popupHeight,
+                                               int anchorRowTop, int rowHeight,
+                                               int panelWidth, int panelHeight,
+                                               int gap, int margin,
+                                               int screenWidth, int screenHeight) {
+        int maxX = Math.max(margin, screenWidth - margin - panelWidth);
+        int maxY = Math.max(margin, screenHeight - margin - panelHeight);
+
+        int rightX = popupX + popupWidth + gap;
+        if (rightX + panelWidth <= screenWidth - margin) {
+            int y = clamp(anchorRowTop + rowHeight / 2 - panelHeight / 2, margin, maxY);
+            return new PopoverPosition(rightX, y);
+        }
+
+        int leftX = popupX - gap - panelWidth;
+        if (leftX >= margin) {
+            int y = clamp(anchorRowTop + rowHeight / 2 - panelHeight / 2, margin, maxY);
+            return new PopoverPosition(leftX, y);
+        }
+
+        int alignedX = clamp(popupX + popupWidth - panelWidth, margin, maxX);
+        int belowPopupY = popupY + popupHeight + gap;
+        if (belowPopupY + panelHeight <= screenHeight - margin) {
+            return new PopoverPosition(alignedX, belowPopupY);
+        }
+
+        int abovePopupY = popupY - gap - panelHeight;
+        if (abovePopupY >= margin) {
+            return new PopoverPosition(alignedX, abovePopupY);
+        }
+
+        int belowRowY = anchorRowTop + rowHeight + gap;
+        if (belowRowY + panelHeight <= screenHeight - margin) {
+            return new PopoverPosition(alignedX, belowRowY);
+        }
+
+        int aboveRowY = anchorRowTop - gap - panelHeight;
+        if (aboveRowY >= margin) {
+            return new PopoverPosition(alignedX, aboveRowY);
+        }
+
+        int fallbackY = clamp(anchorRowTop + rowHeight / 2 - panelHeight / 2, margin, maxY);
+        return new PopoverPosition(maxX, fallbackY);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(value, max));
     }
 
     /**

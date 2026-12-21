@@ -7,6 +7,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ThinkingSliderOptionsTest {
@@ -86,5 +87,68 @@ class ThinkingSliderOptionsTest {
         assertEquals(1, ThinkingSliderOptions.nearestIndex(10, 128, 5, 27));
         assertEquals(2, ThinkingSliderOptions.nearestIndex(10, 128, 5, 74));
         assertEquals(4, ThinkingSliderOptions.nearestIndex(10, 128, 5, 200));
+    }
+
+    @Test
+    void findStoredIndexDistinguishesPersistedChoiceFromFallback() {
+        ModelThinkingConfig lowHigh = new ModelThinkingConfig(
+                false, Set.of(ThinkingLevel.LOW, ThinkingLevel.HIGH));
+        List<ThinkingSliderOptions.Option> options = ThinkingSliderOptions.build(lowHigh);
+
+        // 无有效存档时返回 -1（即便初始预选索引为 0），避免点中预选档位时误跳过保存
+        assertEquals(-1, ThinkingSliderOptions.findStoredIndex(lowHigh, options, false, false, null));
+        assertEquals(-1, ThinkingSliderOptions.findStoredIndex(lowHigh, options, true, false, ThinkingLevel.DEFAULT));
+        assertEquals(-1, ThinkingSliderOptions.findStoredIndex(lowHigh, options, true, true, ThinkingLevel.MAX));
+        assertEquals(0, ThinkingSliderOptions.findStoredIndex(lowHigh, options, true, true, ThinkingLevel.LOW));
+        assertEquals(1, ThinkingSliderOptions.findStoredIndex(lowHigh, options, true, true, ThinkingLevel.HIGH));
+    }
+
+    @Test
+    void resolveEffectiveChoiceAppliesSoleNonDefaultLevelWhenUnstored() {
+        // 未配置或仅 {default} 保持 null
+        assertNull(ThinkingSliderOptions.resolveEffectiveChoice(null, null));
+        assertNull(ThinkingSliderOptions.resolveEffectiveChoice(ModelThinkingConfig.unconfigured(), null));
+
+        // 不可开关且仅允许唯一非 default 档位时，无存档或旧存档失效均直接生效该唯一档位
+        ModelThinkingConfig soleHigh = new ModelThinkingConfig(false, Set.of(ThinkingLevel.HIGH));
+        assertEquals(new ThinkingChoice(true, ThinkingLevel.HIGH),
+                ThinkingSliderOptions.resolveEffectiveChoice(soleHigh, null));
+        assertEquals(new ThinkingChoice(true, ThinkingLevel.HIGH),
+                ThinkingSliderOptions.resolveEffectiveChoice(soleHigh, new ThinkingChoice(false, ThinkingLevel.DEFAULT)));
+        assertEquals(new ThinkingChoice(true, ThinkingLevel.HIGH),
+                ThinkingSliderOptions.resolveEffectiveChoice(soleHigh, new ThinkingChoice(true, ThinkingLevel.LOW)));
+
+        // 允许开关或多档位时，无有效存档仍返回 null，有有效存档则返回存档
+        ModelThinkingConfig toggleOnly = new ModelThinkingConfig(true, Set.of(ThinkingLevel.DEFAULT));
+        assertNull(ThinkingSliderOptions.resolveEffectiveChoice(toggleOnly, null));
+        assertEquals(new ThinkingChoice(false, ThinkingLevel.DEFAULT),
+                ThinkingSliderOptions.resolveEffectiveChoice(toggleOnly, new ThinkingChoice(false, ThinkingLevel.DEFAULT)));
+
+        ModelThinkingConfig multi = new ModelThinkingConfig(false, Set.of(ThinkingLevel.LOW, ThinkingLevel.HIGH));
+        assertNull(ThinkingSliderOptions.resolveEffectiveChoice(multi, null));
+        assertNull(ThinkingSliderOptions.resolveEffectiveChoice(multi, new ThinkingChoice(false, ThinkingLevel.DEFAULT)));
+        assertEquals(new ThinkingChoice(true, ThinkingLevel.LOW),
+                ThinkingSliderOptions.resolveEffectiveChoice(multi, new ThinkingChoice(true, ThinkingLevel.LOW)));
+    }
+
+    @Test
+    void placePopoverAvoidsCoveringPopupWhenBothSidesTight() {
+        // 常规宽屏：优先放在列表右侧
+        ThinkingSliderOptions.PopoverPosition right = ThinkingSliderOptions.placePopover(
+                100, 40, 200, 96, 56, 16, 156, 44, 4, 8, 640, 360);
+        assertEquals(304, right.x());
+
+        // 窄屏 427x240、列表 [126, 346) x [50, 146)：左右均放不下时落到列表下方，不覆盖行尾按钮
+        ThinkingSliderOptions.PopoverPosition below = ThinkingSliderOptions.placePopover(
+                126, 50, 220, 96, 66, 16, 156, 44, 4, 8, 427, 240);
+        assertEquals(150, below.y());
+        assertEquals(190, below.x());
+        assertTrue(below.y() >= 50 + 96);
+
+        // 下方空间不足时落到列表上方
+        ThinkingSliderOptions.PopoverPosition above = ThinkingSliderOptions.placePopover(
+                126, 100, 220, 112, 132, 16, 156, 44, 4, 8, 427, 240);
+        assertEquals(52, above.y());
+        assertTrue(above.y() + 44 <= 100);
     }
 }

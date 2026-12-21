@@ -246,7 +246,7 @@ public abstract class AIChatScreenMixin extends Screen {
                         this.tlmAgentTweaks$slider.close();
                     } else {
                         int anchorRowTop = y + rel * tlmAgentTweaks$POPUP_ROW_HEIGHT;
-                        this.tlmAgentTweaks$slider.updateLayout(x, y, width, anchorRowTop,
+                        this.tlmAgentTweaks$slider.updateLayout(x, y, width, height, anchorRowTop,
                                 tlmAgentTweaks$POPUP_ROW_HEIGHT, this.width, this.height);
                         this.tlmAgentTweaks$slider.updateDrag(this.maid.getId(), mouseX);
                         this.tlmAgentTweaks$slider.render(graphics, this.font, mouseX, mouseY);

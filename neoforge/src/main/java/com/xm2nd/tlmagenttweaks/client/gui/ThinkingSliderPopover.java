@@ -45,6 +45,8 @@ public final class ThinkingSliderPopover {
     private ModelThinkingConfig config;
     private List<ThinkingSliderOptions.Option> options = List.of();
     private int selectedIndex;
+    /** 与服务端/本地缓存一致的有效已存档位索引；{@code -1} 表示当前模型尚无有效已存记录。 */
+    private int persistedIndex = -1;
     private boolean dragging;
 
     private int panelX;
@@ -78,7 +80,10 @@ public final class ThinkingSliderPopover {
         this.config = config;
         this.options = built;
         this.dragging = false;
-        this.selectedIndex = resolveCurrentIndex(entityId, this.siteId, this.modelId, config, built);
+        this.persistedIndex = resolveStoredIndex(entityId, this.siteId, this.modelId, config, built);
+        this.selectedIndex = this.persistedIndex >= 0
+                ? this.persistedIndex
+                : ThinkingSliderOptions.resolveInitialIndex(config, built, false, false, null);
     }
 
     public void toggle(int entityId, String siteId, String modelId, ModelThinkingConfig config) {
@@ -102,30 +107,36 @@ public final class ThinkingSliderPopover {
         }
         if (!latest.equals(this.config)) {
             open(entityId, this.siteId, this.modelId, latest);
+            return;
+        }
+        if (this.persistedIndex < 0 && !this.dragging) {
+            int storedIndex = resolveStoredIndex(entityId, this.siteId, this.modelId, this.config, this.options);
+            if (storedIndex >= 0) {
+                this.persistedIndex = storedIndex;
+                this.selectedIndex = storedIndex;
+            }
         }
     }
 
     public void close() {
         this.open = false;
         this.dragging = false;
+        this.persistedIndex = -1;
         this.config = null;
         this.options = List.of();
     }
 
-    public void updateLayout(int popupX, int popupY, int popupWidth, int anchorRowTop, int rowHeight,
+    public void updateLayout(int popupX, int popupY, int popupWidth, int popupHeight,
+                             int anchorRowTop, int rowHeight,
                              int screenWidth, int screenHeight) {
-        int x = popupX + popupWidth + GAP_FROM_POPUP;
-        if (x + PANEL_WIDTH > screenWidth - SCREEN_MARGIN) {
-            int leftCandidate = popupX - GAP_FROM_POPUP - PANEL_WIDTH;
-            x = leftCandidate >= SCREEN_MARGIN
-                    ? leftCandidate
-                    : Math.max(SCREEN_MARGIN, screenWidth - SCREEN_MARGIN - PANEL_WIDTH);
-        }
-        int desiredY = anchorRowTop + rowHeight / 2 - PANEL_HEIGHT / 2;
-        int maxY = Math.max(SCREEN_MARGIN, screenHeight - SCREEN_MARGIN - PANEL_HEIGHT);
-        int y = Math.max(SCREEN_MARGIN, Math.min(desiredY, maxY));
-        this.panelX = x;
-        this.panelY = y;
+        ThinkingSliderOptions.PopoverPosition pos = ThinkingSliderOptions.placePopover(
+                popupX, popupY, popupWidth, popupHeight,
+                anchorRowTop, rowHeight,
+                PANEL_WIDTH, PANEL_HEIGHT,
+                GAP_FROM_POPUP, SCREEN_MARGIN,
+                screenWidth, screenHeight);
+        this.panelX = pos.x();
+        this.panelY = pos.y();
     }
 
     public boolean contains(double mouseX, double mouseY) {
@@ -264,10 +275,11 @@ public final class ThinkingSliderPopover {
     private void selectAtMouseX(int entityId, double mouseX) {
         int trackLeft = this.panelX + TRACK_PADDING_X;
         int nextIndex = ThinkingSliderOptions.nearestIndex(trackLeft, TRACK_WIDTH, this.options.size(), mouseX);
-        if (nextIndex == this.selectedIndex || nextIndex < 0 || nextIndex >= this.options.size()) {
+        if (nextIndex < 0 || nextIndex >= this.options.size() || nextIndex == this.persistedIndex) {
             return;
         }
         this.selectedIndex = nextIndex;
+        this.persistedIndex = nextIndex;
         ThinkingSliderOptions.Option option = this.options.get(nextIndex);
         PacketDistributor.sendToServer(new SaveThinkingChoicePayload(
                 entityId, this.siteId, this.modelId, option.enabled(), option.level().id()));
@@ -275,13 +287,13 @@ public final class ThinkingSliderPopover {
                 entityId, this.siteId, this.modelId, option.enabled(), option.level().id()));
     }
 
-    private static int resolveCurrentIndex(int entityId, String siteId, String modelId,
-                                           ModelThinkingConfig config,
-                                           List<ThinkingSliderOptions.Option> options) {
+    private static int resolveStoredIndex(int entityId, String siteId, String modelId,
+                                          ModelThinkingConfig config,
+                                          List<ThinkingSliderOptions.Option> options) {
         ThinkingConfigPayload.CurrentChoice stored = ClientThinkingConfigCache.current(entityId);
         boolean matched = stored != null && stored.siteId().equals(siteId) && stored.modelId().equals(modelId);
         ThinkingLevel storedLevel = matched ? ThinkingLevel.fromId(stored.levelId()) : null;
-        return ThinkingSliderOptions.resolveInitialIndex(
+        return ThinkingSliderOptions.findStoredIndex(
                 config, options, matched, matched && stored.enabled(), storedLevel);
     }
 

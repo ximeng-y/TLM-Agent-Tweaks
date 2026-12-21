@@ -16,6 +16,7 @@ import com.xm2nd.tlmagenttweaks.common.protocol.UrlMode;
 import com.xm2nd.tlmagenttweaks.common.thinking.ModelThinkingConfig;
 import com.xm2nd.tlmagenttweaks.common.thinking.ThinkingChoice;
 import com.xm2nd.tlmagenttweaks.common.thinking.ThinkingRequestApplier;
+import com.xm2nd.tlmagenttweaks.common.thinking.ThinkingSliderOptions;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -99,8 +100,9 @@ public final class ProtocolBridge {
     }
 
     /**
-     * 汇总该次请求的思考决定：站点没给模型配置思考项、或女仆没做过（仍有效的）选择时返回
-     * {@code null}，请求保持 TLM 原样。
+     * 汇总该次请求的思考决定：未配置模型思考项时返回 {@code null}；
+     * 有匹配当前模型的有效存档时直接应用；无有效存档且管理员设为不可开关加唯一非
+     * {@code default} 档位时直接生效该唯一档位，其余情况保持 TLM 原样。
      */
     private static ThinkingChoice resolveThinkingChoice(LLMOpenAISite site, LLMCallback callback, String model) {
         if (!(site instanceof ProtocolLLMSite protocolSite) || callback == null
@@ -112,19 +114,10 @@ public final class ProtocolBridge {
             return null;
         }
         MaidThinkingChoiceStore.Stored stored = MaidThinkingChoiceStore.read(callback.getMaid());
-        if (stored == null || !stored.siteId().equals(site.id()) || !stored.modelId().equals(model)) {
-            return null;
-        }
-        ThinkingChoice choice = stored.choice();
-        // 关闭思考是开关提供的选项：不允许开关时「关闭」无从谈起
-        if (!choice.enabled() && !config.toggleAllowed()) {
-            return null;
-        }
-        // 强度必须落在管理员配置内；开关未开放时思考隐含开启，只看强度合法性
-        if (choice.enabled() && !config.allows(choice.level())) {
-            return null;
-        }
-        return choice;
+        ThinkingChoice matched = stored != null && stored.siteId().equals(site.id()) && stored.modelId().equals(model)
+                ? stored.choice()
+                : null;
+        return ThinkingSliderOptions.resolveEffectiveChoice(config, matched);
     }
 
     private static String requestModel(String canonicalJson) {
