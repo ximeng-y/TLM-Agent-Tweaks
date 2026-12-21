@@ -27,7 +27,9 @@ public class ThinkingConfigScreen extends Screen {
     private static final int PANEL_WIDTH = 264;
     private static final int PANEL_HEIGHT = 210;
     private static final int TITLE_HEIGHT = 20;
-    private static final int LEVEL_ROW_HEIGHT = 20;
+    /** 1.20.1 原生 Checkbox 贴图高度固定为 20px，行距留出 2px 间隙避免边框紧贴 */
+    private static final int CHECKBOX_HEIGHT = 20;
+    private static final int LEVEL_ROW_HEIGHT = 22;
 
     private final Screen parent;
     private final String model;
@@ -61,7 +63,7 @@ public class ThinkingConfigScreen extends Screen {
         this.clearWidgets();
 
         int panelWidth = Math.min(PANEL_WIDTH, Math.max(220, this.width - 24));
-        int panelHeight = Math.min(PANEL_HEIGHT, Math.max(160, this.height - 24));
+        int panelHeight = Math.min(PANEL_HEIGHT, Math.max(188, this.height - 24));
         this.panelLeft = (this.width - panelWidth) / 2;
         this.panelRight = this.panelLeft + panelWidth;
         this.panelTop = Math.max(6, (this.height - panelHeight) / 2);
@@ -71,7 +73,7 @@ public class ThinkingConfigScreen extends Screen {
         int columnLeft = this.panelLeft + panelWidth / 2 + 4;
 
         this.toggleCheckbox = this.addRenderableWidget(new Checkbox(
-                contentLeft, this.panelTop + TITLE_HEIGHT + 16, panelWidth / 2 - 16, 16,
+                contentLeft, this.panelTop + TITLE_HEIGHT + 16, panelWidth / 2 - 16, CHECKBOX_HEIGHT,
                 Component.translatable("gui.tlm_agent_tweaks.thinking.toggle_allowed"), this.initialToggle));
 
         ThinkingLevel[] levels = ThinkingLevel.values();
@@ -79,7 +81,7 @@ public class ThinkingConfigScreen extends Screen {
             ThinkingLevel level = levels[i];
             this.levelBoxes[i] = this.addRenderableWidget(new Checkbox(
                     columnLeft, this.panelTop + TITLE_HEIGHT + 4 + i * LEVEL_ROW_HEIGHT,
-                    panelWidth / 2 - 16, 14,
+                    panelWidth / 2 - 16, CHECKBOX_HEIGHT,
                     Component.translatable("gui.tlm_agent_tweaks.thinking.level." + level.id()),
                     this.initialLevels.contains(level)));
         }
