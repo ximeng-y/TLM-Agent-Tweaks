@@ -114,16 +114,13 @@
   "gui.tlm_agent_tweaks.thinking.levels_label": "支持的思考强度",
   "gui.tlm_agent_tweaks.thinking.cancel": "取消",
   "gui.tlm_agent_tweaks.thinking.confirm": "确认",
+  "gui.tlm_agent_tweaks.thinking.slider.title": "思考",
+  "gui.tlm_agent_tweaks.thinking.level.none": "none（关闭）",
   "gui.tlm_agent_tweaks.thinking.level.default": "default（默认）",
   "gui.tlm_agent_tweaks.thinking.level.low": "low（低）",
   "gui.tlm_agent_tweaks.thinking.level.medium": "medium（中）",
   "gui.tlm_agent_tweaks.thinking.level.high": "high（高）",
   "gui.tlm_agent_tweaks.thinking.level.xhigh": "xhigh（超高）",
   "gui.tlm_agent_tweaks.thinking.level.max": "max（最大）",
-  "gui.tlm_agent_tweaks.player_thinking.title": "思考选择",
-  "gui.tlm_agent_tweaks.player_thinking.switch_label": "思考开关",
-  "gui.tlm_agent_tweaks.player_thinking.level_label": "思考强度",
-  "gui.tlm_agent_tweaks.player_thinking.on": "开",
-  "gui.tlm_agent_tweaks.player_thinking.off": "关",
   "chat.tlm_agent_tweaks.thinking.unsupported": "模型 %s 拒绝了本次思考设置：该模型可能不支持当前的思考开关或思考强度，请在聊天界面的模型选择中调整后重试。"
 }
