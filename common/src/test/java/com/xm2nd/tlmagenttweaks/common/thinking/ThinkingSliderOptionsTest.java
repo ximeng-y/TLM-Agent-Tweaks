@@ -138,17 +138,47 @@ class ThinkingSliderOptionsTest {
                 100, 40, 200, 96, 56, 16, 156, 44, 4, 8, 640, 360);
         assertEquals(304, right.x());
 
-        // 窄屏 427x240、列表 [126, 346) x [50, 146)：左右均放不下时落到列表下方，不覆盖行尾按钮
+        // 窄屏 427x240、列表 [126, 346) x [50, 146)：左右均放不下且上方仅剩 42px 不足时，退回列表下方
         ThinkingSliderOptions.PopoverPosition below = ThinkingSliderOptions.placePopover(
                 126, 50, 220, 96, 66, 16, 156, 44, 4, 8, 427, 240);
         assertEquals(150, below.y());
         assertEquals(190, below.x());
         assertTrue(below.y() >= 50 + 96);
 
+        // 左右放不下且上方与下方同时够放时，优先落到列表上方以避开下方按钮栏
+        ThinkingSliderOptions.PopoverPosition preferAbove = ThinkingSliderOptions.placePopover(
+                126, 80, 220, 64, 112, 16, 156, 44, 4, 8, 427, 240);
+        assertEquals(32, preferAbove.y());
+        assertEquals(190, preferAbove.x());
+        assertTrue(preferAbove.y() + 44 <= 80);
+
         // 下方空间不足时落到列表上方
         ThinkingSliderOptions.PopoverPosition above = ThinkingSliderOptions.placePopover(
                 126, 100, 220, 112, 132, 16, 156, 44, 4, 8, 427, 240);
         assertEquals(52, above.y());
         assertTrue(above.y() + 44 <= 100);
+    }
+
+    @Test
+    void placePopoverSideBottomDoesNotExceedPopupBottom() {
+        // 宽屏右展，锚定最末行：底边钳制在列表底边（160 + 48 = 208），不向下压住下方按钮栏
+        ThinkingSliderOptions.PopoverPosition rightLastRow = ThinkingSliderOptions.placePopover(
+                303, 160, 150, 48, 192, 16, 156, 44, 4, 8, 640, 360);
+        assertEquals(457, rightLastRow.x());
+        assertEquals(164, rightLastRow.y());
+        assertEquals(208, rightLastRow.y() + 44);
+
+        // 中窄屏左展，锚定最末行：底边同样不超过列表底边
+        ThinkingSliderOptions.PopoverPosition leftLastRow = ThinkingSliderOptions.placePopover(
+                223, 160, 150, 48, 192, 16, 156, 44, 4, 8, 480, 360);
+        assertEquals(63, leftLastRow.x());
+        assertEquals(164, leftLastRow.y());
+        assertEquals(208, leftLastRow.y() + 44);
+
+        // 列表高度（32px）小于面板高度（44px）时，底边仍贴齐列表底边，顶部向上延伸而非向下侵入
+        ThinkingSliderOptions.PopoverPosition shortPopup = ThinkingSliderOptions.placePopover(
+                303, 176, 150, 32, 192, 16, 156, 44, 4, 8, 640, 360);
+        assertEquals(164, shortPopup.y());
+        assertEquals(208, shortPopup.y() + 44);
     }
 }
