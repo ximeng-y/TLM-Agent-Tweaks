@@ -4,56 +4,86 @@ import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatMana
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai.AIChatScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.FlatColorButton;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
+import com.github.tartaricacid.touhoulittlemaid.network.message.ai.SaveMaidAIDataMessage;
 import com.xm2nd.tlmagenttweaks.client.ClientThinkingConfigCache;
+import com.xm2nd.tlmagenttweaks.client.gui.AIChatPopupAccess;
 import com.xm2nd.tlmagenttweaks.client.gui.SelfTalkNavigationBridge;
 import com.xm2nd.tlmagenttweaks.client.gui.SettingsNavigationController;
-import com.xm2nd.tlmagenttweaks.client.gui.ThinkingPlayerScreen;
+import com.xm2nd.tlmagenttweaks.client.gui.ThinkingSliderPopover;
 import com.xm2nd.tlmagenttweaks.common.thinking.ModelThinkingConfig;
+import com.xm2nd.tlmagenttweaks.common.thinking.ThinkingSliderOptions;
 import com.xm2nd.tlmagenttweaks.network.RequestThinkingConfigPayload;
 import com.xm2nd.tlmagenttweaks.network.TweakPackets;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.fml.ModList;
-import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.List;
+import java.util.Objects;
 
 /**
- * 在 AI 聊天输入界面左侧按钮组末尾追加 Agent Tweaks 入口。
+ * 在 AI 聊天输入界面左侧按钮组末尾追加 Agent Tweaks 入口，并在 LLM 模型下拉列表中内联提供
+ * 行尾 {@code ▸} 按钮与右侧横向方形思考滑块面板（issue #54）。
  * <p>
  * Self-Talk 已安装时保留其第 4 槽，本 mod 使用第 5 槽提供直接进入 Tweaks 的入口；
  * 接入设置导航桥后，两个入口仍共用页面切换导航。
  * <p>
- * 注入点选 TLM 自有私有方法 {@code addLeftButtons}（而非原版 {@code init}）：
- * Forge 1.20.1 生产环境会把覆写原版的方法重命名为 SRG 名（{@code init} → {@code m_7856_}），
- * TLM 自有方法名则保持可读，因此注入点在有/无重映射表时都成立。
+ * 注入点均选 TLM 自有私有方法（{@code addLeftButtons} / {@code refreshSelectorButtons} /
+ * {@code renderPopup} / {@code tryClickPopup}）：Forge 1.20.1 生产环境会把覆写原版的方法重命名为
+ * SRG 名，TLM 自有方法名则保持可读，因此注入点在有/无重映射表时都成立。
  * <p>
  * 本类继承 {@link Screen}（目标类的父类）：mixin 合并时父类不参与合并，仅用于让
- * {@code this.addRenderableWidget(...)} 满足 Java 的 protected 访问规则；字节码里的方法引用
- * 会随 reobf 正确重映射为生产名，而字符串反射在生产环境拿不到原版方法名、会静默失败。
- * mixin 类不会被实例化，构造器仅满足语法。
- * <p>
- * 另外承担思考选择的展开（issue #3）：{@code addLeftButtons} 尾部向服务端请求每模型
- * 思考配置快照；玩家在下拉框中点到「管理员配置过思考项」的模型时，在 TLM 原选中
- * 逻辑完成后弹出「思考开关 → 思考强度」选择屏；未配置思考项的模型行为与原来完全一致。
+ * {@code this.addRenderableWidget(...)} 及 {@code this.font}/{@code width}/{@code height}
+ * 满足编译期访问与 reobf 重映射。mixin 类不会被实例化，构造器仅满足语法。
  */
 @Mixin(AIChatScreen.class)
 public abstract class AIChatScreenMixin extends Screen {
+
+    @Unique
+    private static final int tlmAgentTweaks$POPUP_ROW_HEIGHT = 16;
+
+    @Unique
+    private static final int tlmAgentTweaks$THINKING_BTN_SIZE = 14;
 
     @Shadow(remap = false)
     @Final
     private EntityMaid maid;
 
-    /** applyPopupSelection 的 LLM 分支标记：llmModel 字段写入只发生在该分支。 */
+    @Shadow(remap = false)
+    @Final
+    private MaidAIChatManager manager;
+
+    @Shadow(remap = false)
+    private int popupScrollOffset;
+
+    @Shadow(remap = false)
+    private void ensureValidSelections() {
+    }
+
+    @Shadow(remap = false)
+    private void refreshSelectorButtons() {
+    }
+
+    @Shadow(remap = false)
+    private String trimToWidth(String text, int maxWidth) {
+        return text;
+    }
+
     @Unique
-    private boolean tlmAgentTweaks$llmModelClicked;
+    private final ThinkingSliderPopover tlmAgentTweaks$slider = new ThinkingSliderPopover();
+
+    @Unique
+    private boolean tlmAgentTweaks$keepSliderOnRefresh;
 
     protected AIChatScreenMixin() {
         super(Component.empty());
@@ -85,40 +115,231 @@ public abstract class AIChatScreenMixin extends Screen {
         TweakPackets.sendToServer(new RequestThinkingConfigPayload(this.maid.getId()));
     }
 
-    /**
-     * 标记本次 applyPopupSelection 走到了 LLM 分支，并照原样完成赋值。
-     * TTS/LANGUAGE 分支不写 llmModel，因此不会误弹思考选择。
-     * <p>
-     * target 的 owner 必须写 {@code MaidAIChatManager}（接收者静态类型）而非字段声明类
-     * {@code MaidAIChatSerializable}：javac 对继承字段的访问以接收者静态类型生成字段指令
-     * owner，写声明类会导致 mixin 匹配不到指令、应用失败，打开 AI 聊天界面即崩溃。
-     */
-    @Redirect(method = "applyPopupSelection", at = @At(value = "FIELD",
-            target = "Lcom/github/tartaricacid/touhoulittlemaid/ai/manager/entity/MaidAIChatManager;"
-                    + "llmModel:Ljava/lang/String;", opcode = Opcodes.PUTFIELD),
-            remap = false)
-    private void tlmAgentTweaks$markLlmModelWrite(MaidAIChatManager manager, String value) {
-        this.tlmAgentTweaks$llmModelClicked = true;
-        manager.llmModel = value;
+    @Inject(method = "refreshSelectorButtons", at = @At("TAIL"), remap = false)
+    private void tlmAgentTweaks$syncSliderLifecycle(CallbackInfo ci) {
+        if (this.tlmAgentTweaks$keepSliderOnRefresh) {
+            return;
+        }
+        AIChatScreen screen = (AIChatScreen) (Object) this;
+        if (!AIChatPopupAccess.isLlmPopupOpen(screen)) {
+            this.tlmAgentTweaks$slider.close();
+        }
     }
 
-    /**
-     * TLM 原逻辑（写 manager、ensureValidSelections、发 SaveMaidAIDataMessage、关弹窗）
-     * 全部完成后再展开思考选择，模型选中本身不受影响。
-     */
-    @Inject(method = "applyPopupSelection", at = @At("TAIL"), remap = false)
-    private void tlmAgentTweaks$openThinkingChooser(CallbackInfo ci) {
-        if (!this.tlmAgentTweaks$llmModelClicked) {
+    @Inject(method = "renderPopup", at = @At("HEAD"), cancellable = true, remap = false)
+    private void tlmAgentTweaks$renderLlmPopupWithThinking(GuiGraphics graphics, int mouseX, int mouseY,
+                                                           CallbackInfo ci) {
+        AIChatScreen screen = (AIChatScreen) (Object) this;
+        if (!AIChatPopupAccess.isLlmPopupOpen(screen)) {
             return;
         }
-        this.tlmAgentTweaks$llmModelClicked = false;
-        MaidAIChatManager manager = this.maid.getAiChatManager();
-        ModelThinkingConfig config = ClientThinkingConfigCache.get(manager.llmSite, manager.llmModel);
-        if (config == null || !config.configured()) {
+        AIChatPopupAccess.Snapshot snapshot = AIChatPopupAccess.readGeometry(screen);
+        if (snapshot == null) {
+            this.tlmAgentTweaks$slider.close();
             return;
         }
-        Minecraft.getInstance().setScreen(new ThinkingPlayerScreen(
-                (AIChatScreen) (Object) this, this.maid,
-                manager.llmSite, manager.llmModel, config));
+        List<AIChatPopupAccess.Item> entries = snapshot.entries();
+        if (entries.isEmpty()) {
+            this.tlmAgentTweaks$slider.close();
+            ci.cancel();
+            return;
+        }
+
+        int x = snapshot.x();
+        int y = snapshot.y();
+        int width = snapshot.width();
+        int visible = snapshot.visibleCount();
+        int height = snapshot.height(tlmAgentTweaks$POPUP_ROW_HEIGHT);
+        boolean hasScrollbar = snapshot.hasScrollbar();
+        int endIndex = Math.min(entries.size(), this.popupScrollOffset + visible);
+
+        // 列表背景（与 TLM 原生下拉框保持一致）
+        graphics.fill(x, y, x + width, y + height, 0xF0101010);
+
+        int btnX = tlmAgentTweaks$thinkingButtonX(x, width, hasScrollbar);
+        int contentRight = hasScrollbar ? x + width - 6 : x + width - 1;
+
+        for (int i = this.popupScrollOffset; i < endIndex; i++) {
+            AIChatPopupAccess.Item entry = entries.get(i);
+            int renderIndex = i - this.popupScrollOffset;
+            int top = y + renderIndex * tlmAgentTweaks$POPUP_ROW_HEIGHT;
+
+            if (entry.header()) {
+                graphics.drawString(this.font, this.trimToWidth(entry.label().getString(), width - 12),
+                        x + 6, top + 4, 0xFFF2F2F2, false);
+                continue;
+            }
+
+            ModelThinkingConfig config = ClientThinkingConfigCache.get(entry.site(), entry.model());
+            boolean adjustable = ThinkingSliderOptions.canAdjust(config);
+
+            boolean hoverRow = x <= mouseX && mouseX < contentRight
+                    && top <= mouseY && mouseY < top + tlmAgentTweaks$POPUP_ROW_HEIGHT;
+            boolean hoverButton = adjustable && hoverRow
+                    && btnX <= mouseX && mouseX < btnX + tlmAgentTweaks$THINKING_BTN_SIZE;
+            boolean hoverMain = hoverRow && !hoverButton;
+
+            int mainRight = adjustable ? btnX - 1 : x + width - 1;
+            if (entry.selected()) {
+                graphics.fill(x + 1, top + 1, mainRight, top + tlmAgentTweaks$POPUP_ROW_HEIGHT - 1, 0x1F55FF55);
+                graphics.fill(x + 1, top + 1, x + 3, top + tlmAgentTweaks$POPUP_ROW_HEIGHT - 1, 0xFF55FF55);
+            } else if (hoverMain) {
+                graphics.fill(x + 1, top + 1, mainRight, top + tlmAgentTweaks$POPUP_ROW_HEIGHT - 1, 0xFF3C3C3C);
+            }
+
+            int textColor = entry.selected() ? 0xFF55FF55 : hoverMain ? 0xFFF3EFE0 : 0xFF989898;
+            // 有行尾按钮时扣减模型名最大宽度，避免长名称与按钮重叠
+            int textMaxWidth = adjustable ? Math.max(0, btnX - x - 17) : width - 28;
+            graphics.drawString(this.font, this.trimToWidth(entry.label().getString(), textMaxWidth),
+                    x + 12, top + 4, textColor, false);
+
+            if (adjustable) {
+                boolean expanded = this.tlmAgentTweaks$slider.isOpenFor(entry.site(), entry.model());
+                int btnTop = top + 1;
+                int btnBottom = btnTop + tlmAgentTweaks$THINKING_BTN_SIZE;
+                int btnRight = btnX + tlmAgentTweaks$THINKING_BTN_SIZE;
+
+                // 左侧微弱竖分割线，与列表风格统一并区分两个点击区
+                graphics.fill(btnX - 1, btnTop + 1, btnX, btnBottom - 1, 0x38FFFFFF);
+
+                if (expanded) {
+                    graphics.fill(btnX, btnTop, btnRight, btnBottom, 0x3555FF55);
+                } else if (hoverButton) {
+                    graphics.fill(btnX, btnTop, btnRight, btnBottom, 0xFF4A4A4A);
+                } else if (entry.selected()) {
+                    graphics.fill(btnX, btnTop, btnRight, btnBottom, 0x1F55FF55);
+                } else if (hoverMain) {
+                    graphics.fill(btnX, btnTop, btnRight, btnBottom, 0xFF282828);
+                }
+
+                String icon = "▸";
+                int iconX = btnX + (tlmAgentTweaks$THINKING_BTN_SIZE - this.font.width(icon)) / 2;
+                int iconColor = (expanded || entry.selected()) ? 0xFF55FF55
+                        : hoverButton ? 0xFFF3EFE0 : 0xFF989898;
+                graphics.drawString(this.font, icon, iconX, top + 4, iconColor, false);
+            }
+        }
+
+        // 滚动条（与 TLM 原生保持一致）
+        if (hasScrollbar) {
+            int barX = x + width - 4;
+            int thumbHeight = Math.max(10, visible * visible * tlmAgentTweaks$POPUP_ROW_HEIGHT / entries.size());
+            int scrollRange = Math.max(1, entries.size() - visible);
+            int thumbOffset = (height - thumbHeight) * this.popupScrollOffset / scrollRange;
+            graphics.fill(barX - 1, y + thumbOffset + 1, barX + 2, y + thumbOffset + thumbHeight - 1, 0xFF55FF55);
+        }
+
+        // 右侧横向思考滑块面板
+        if (this.tlmAgentTweaks$slider.isOpen()) {
+            int anchorIndex = tlmAgentTweaks$findEntryIndex(entries,
+                    this.tlmAgentTweaks$slider.siteId(), this.tlmAgentTweaks$slider.modelId());
+            if (anchorIndex < 0) {
+                this.tlmAgentTweaks$slider.close();
+            } else {
+                ModelThinkingConfig latest = ClientThinkingConfigCache.get(
+                        this.tlmAgentTweaks$slider.siteId(), this.tlmAgentTweaks$slider.modelId());
+                this.tlmAgentTweaks$slider.syncConfig(this.maid.getId(), latest);
+                if (this.tlmAgentTweaks$slider.isOpen()) {
+                    int rel = anchorIndex - this.popupScrollOffset;
+                    if (rel < 0 || rel >= visible) {
+                        // 锚定模型行滚出列表可视区域时收起滑块，避免面板错位贴在其他模型行旁
+                        this.tlmAgentTweaks$slider.close();
+                    } else {
+                        int anchorRowTop = y + rel * tlmAgentTweaks$POPUP_ROW_HEIGHT;
+                        this.tlmAgentTweaks$slider.updateLayout(x, y, width, anchorRowTop,
+                                tlmAgentTweaks$POPUP_ROW_HEIGHT, this.width, this.height);
+                        this.tlmAgentTweaks$slider.updateDrag(this.maid.getId(), mouseX);
+                        this.tlmAgentTweaks$slider.render(graphics, this.font, mouseX, mouseY);
+                    }
+                }
+            }
+        }
+
+        ci.cancel();
+    }
+
+    @Inject(method = "tryClickPopup", at = @At("HEAD"), cancellable = true, remap = false)
+    private void tlmAgentTweaks$handleLlmPopupClick(double mouseX, double mouseY,
+                                                    CallbackInfoReturnable<Boolean> cir) {
+        AIChatScreen screen = (AIChatScreen) (Object) this;
+        if (!AIChatPopupAccess.isLlmPopupOpen(screen)) {
+            return;
+        }
+        // 优先处理右侧思考滑块面板点击，避免误关闭下拉列表
+        if (this.tlmAgentTweaks$slider.handleClick(this.maid.getId(), mouseX, mouseY)) {
+            cir.setReturnValue(true);
+            return;
+        }
+
+        AIChatPopupAccess.Snapshot snapshot = AIChatPopupAccess.readGeometry(screen);
+        if (snapshot == null || !snapshot.contains(mouseX, mouseY, tlmAgentTweaks$POPUP_ROW_HEIGHT)
+                || snapshot.entries().isEmpty()) {
+            return;
+        }
+
+        List<AIChatPopupAccess.Item> entries = snapshot.entries();
+        if (snapshot.hasScrollbar() && mouseX >= snapshot.x() + snapshot.width() - 6) {
+            return;
+        }
+
+        int index = this.popupScrollOffset + (int) ((mouseY - snapshot.y()) / tlmAgentTweaks$POPUP_ROW_HEIGHT);
+        if (index < 0 || index >= entries.size()) {
+            return;
+        }
+
+        AIChatPopupAccess.Item entry = entries.get(index);
+        if (entry.header()) {
+            return;
+        }
+
+        ModelThinkingConfig config = ClientThinkingConfigCache.get(entry.site(), entry.model());
+        if (ThinkingSliderOptions.canAdjust(config)) {
+            int btnX = tlmAgentTweaks$thinkingButtonX(snapshot.x(), snapshot.width(), snapshot.hasScrollbar());
+            if (mouseX >= btnX && mouseX < btnX + tlmAgentTweaks$THINKING_BTN_SIZE) {
+                if (!entry.selected()) {
+                    // 未选中模型点击行尾 ▸ 时自动切换并保存模型，同时保持列表展开
+                    this.manager.llmSite = entry.site();
+                    this.manager.llmModel = entry.model();
+                    this.ensureValidSelections();
+                    NetworkHandler.CHANNEL.sendToServer(new SaveMaidAIDataMessage(this.maid.getId(), this.manager));
+
+                    int savedOffset = this.popupScrollOffset;
+                    this.tlmAgentTweaks$keepSliderOnRefresh = true;
+                    try {
+                        this.refreshSelectorButtons();
+                    } finally {
+                        this.tlmAgentTweaks$keepSliderOnRefresh = false;
+                    }
+                    int maxOffset = Math.max(0, entries.size() - snapshot.visibleCount());
+                    this.popupScrollOffset = Math.max(0, Math.min(savedOffset, maxOffset));
+                    this.tlmAgentTweaks$slider.open(this.maid.getId(), entry.site(), entry.model(), config);
+                } else {
+                    this.tlmAgentTweaks$slider.toggle(this.maid.getId(), entry.site(), entry.model(), config);
+                }
+                cir.setReturnValue(true);
+                return;
+            }
+        }
+
+        // 点击模型行主体：收起滑块面板，交由 TLM 原逻辑直接切换模型并关闭下拉列表
+        this.tlmAgentTweaks$slider.close();
+    }
+
+    @Unique
+    private static int tlmAgentTweaks$thinkingButtonX(int popupX, int popupWidth, boolean hasScrollbar) {
+        int right = hasScrollbar ? popupX + popupWidth - 6 : popupX + popupWidth - 1;
+        return right - tlmAgentTweaks$THINKING_BTN_SIZE;
+    }
+
+    @Unique
+    private static int tlmAgentTweaks$findEntryIndex(List<AIChatPopupAccess.Item> entries,
+                                                     String siteId, String modelId) {
+        for (int i = 0; i < entries.size(); i++) {
+            AIChatPopupAccess.Item item = entries.get(i);
+            if (!item.header() && Objects.equals(item.site(), siteId) && Objects.equals(item.model(), modelId)) {
+                return i;
+            }
+        }
+        return -1;
     }
 }
