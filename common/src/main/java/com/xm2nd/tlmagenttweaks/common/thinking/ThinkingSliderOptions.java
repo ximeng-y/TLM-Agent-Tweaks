@@ -163,17 +163,21 @@ public final class ThinkingSliderOptions {
 
     /**
      * 计算内联滑块面板的位置：优先放在列表右侧，放不下时改到列表左侧，
-     * 侧边展开时底边不超过列表底边，避免向下探入列表下方的按钮栏；
-     * 两侧均不足时优先尝试列表上方，再依次尝试列表下方及锚定行上方、下方，避免盖住模型行尾按钮。
+     * 侧边展开时底边不超过列表底边；所有位置的底边均不超过 {@code bottomLimitY}
+     * （下方按钮栏与输入框区域的顶边），避免遮挡下方控件并吞掉其点击。
+     * 两侧均不足时依次尝试列表上方、列表下方、锚定行上方、锚定行下方，均不满足约束时退回锚定行附近。
+     *
+     * @param bottomLimitY 下方按钮栏顶边 Y 坐标
      */
     public static PopoverPosition placePopover(int popupX, int popupY, int popupWidth, int popupHeight,
                                                int anchorRowTop, int rowHeight,
                                                int panelWidth, int panelHeight,
                                                int gap, int margin,
-                                               int screenWidth, int screenHeight) {
+                                               int screenWidth, int screenHeight, int bottomLimitY) {
         int maxX = Math.max(margin, screenWidth - margin - panelWidth);
-        int maxY = Math.max(margin, screenHeight - margin - panelHeight);
-        // 侧边展开底边不得低于列表底边，避免压住列表下方的按钮栏
+        int maxBottom = Math.min(screenHeight - margin, bottomLimitY);
+        int maxY = Math.max(margin, maxBottom - panelHeight);
+        // 侧边展开底边不超过列表底边，避免向下探入列表下方的按钮栏
         int maxSideY = Math.max(margin, Math.min(maxY, popupY + popupHeight - panelHeight));
 
         int rightX = popupX + popupWidth + gap;
@@ -190,22 +194,22 @@ public final class ThinkingSliderOptions {
 
         int alignedX = clamp(popupX + popupWidth - panelWidth, margin, maxX);
         int abovePopupY = popupY - gap - panelHeight;
-        if (abovePopupY >= margin) {
+        if (abovePopupY >= margin && abovePopupY + panelHeight <= maxBottom) {
             return new PopoverPosition(alignedX, abovePopupY);
         }
 
         int belowPopupY = popupY + popupHeight + gap;
-        if (belowPopupY + panelHeight <= screenHeight - margin) {
+        if (belowPopupY >= margin && belowPopupY + panelHeight <= maxBottom) {
             return new PopoverPosition(alignedX, belowPopupY);
         }
 
         int aboveRowY = anchorRowTop - gap - panelHeight;
-        if (aboveRowY >= margin) {
+        if (aboveRowY >= margin && aboveRowY + panelHeight <= maxBottom) {
             return new PopoverPosition(alignedX, aboveRowY);
         }
 
         int belowRowY = anchorRowTop + rowHeight + gap;
-        if (belowRowY + panelHeight <= screenHeight - margin) {
+        if (belowRowY >= margin && belowRowY + panelHeight <= maxBottom) {
             return new PopoverPosition(alignedX, belowRowY);
         }
 

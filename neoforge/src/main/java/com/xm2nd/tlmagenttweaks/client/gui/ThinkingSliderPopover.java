@@ -128,13 +128,13 @@ public final class ThinkingSliderPopover {
 
     public void updateLayout(int popupX, int popupY, int popupWidth, int popupHeight,
                              int anchorRowTop, int rowHeight,
-                             int screenWidth, int screenHeight) {
+                             int screenWidth, int screenHeight, int bottomLimitY) {
         ThinkingSliderOptions.PopoverPosition pos = ThinkingSliderOptions.placePopover(
                 popupX, popupY, popupWidth, popupHeight,
                 anchorRowTop, rowHeight,
                 PANEL_WIDTH, PANEL_HEIGHT,
                 GAP_FROM_POPUP, SCREEN_MARGIN,
-                screenWidth, screenHeight);
+                screenWidth, screenHeight, bottomLimitY);
         this.panelX = pos.x();
         this.panelY = pos.y();
     }

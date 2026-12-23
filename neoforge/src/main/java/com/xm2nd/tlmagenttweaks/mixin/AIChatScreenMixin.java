@@ -68,6 +68,9 @@ public abstract class AIChatScreenMixin {
     private int popupScrollOffset;
 
     @Shadow(remap = false)
+    private FlatColorButton llmButton;
+
+    @Shadow(remap = false)
     private void ensureValidSelections() {
     }
 
@@ -250,8 +253,10 @@ public abstract class AIChatScreenMixin {
                             this.tlmAgentTweaks$slider.close();
                         } else {
                             int anchorRowTop = y + rel * tlmAgentTweaks$POPUP_ROW_HEIGHT;
+                            // 底边上限取按钮栏顶边，避免窄屏兜底位置遮挡按钮栏与输入框并拦截其点击
+                            int bottomLimitY = this.llmButton != null ? this.llmButton.getY() : screen.height / 2 + 30;
                             this.tlmAgentTweaks$slider.updateLayout(x, y, width, height, anchorRowTop,
-                                    tlmAgentTweaks$POPUP_ROW_HEIGHT, screen.width, screen.height);
+                                    tlmAgentTweaks$POPUP_ROW_HEIGHT, screen.width, screen.height, bottomLimitY);
                             this.tlmAgentTweaks$slider.updateDrag(this.maid.getId(), mouseX);
                             this.tlmAgentTweaks$slider.render(graphics, font, mouseX, mouseY);
                         }
