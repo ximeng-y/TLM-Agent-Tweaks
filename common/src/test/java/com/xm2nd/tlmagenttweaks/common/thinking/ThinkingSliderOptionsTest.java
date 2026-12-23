@@ -135,20 +135,86 @@ class ThinkingSliderOptionsTest {
     void placePopoverAvoidsCoveringPopupWhenBothSidesTight() {
         // 常规宽屏：优先放在列表右侧
         ThinkingSliderOptions.PopoverPosition right = ThinkingSliderOptions.placePopover(
-                100, 40, 200, 96, 56, 16, 156, 44, 4, 8, 640, 360);
+                100, 40, 200, 96, 56, 16, 156, 44, 4, 8, 640, 360, 140);
         assertEquals(304, right.x());
 
-        // 窄屏 427x240、列表 [126, 346) x [50, 146)：左右均放不下时落到列表下方，不覆盖行尾按钮
-        ThinkingSliderOptions.PopoverPosition below = ThinkingSliderOptions.placePopover(
-                126, 50, 220, 96, 66, 16, 156, 44, 4, 8, 427, 240);
-        assertEquals(150, below.y());
-        assertEquals(190, below.x());
-        assertTrue(below.y() >= 50 + 96);
+        // 左右放不下但列表上方空间足够时，优先落到列表上方以避开下方按钮栏
+        ThinkingSliderOptions.PopoverPosition preferAbove = ThinkingSliderOptions.placePopover(
+                126, 80, 220, 64, 112, 16, 156, 44, 4, 8, 427, 240, 150);
+        assertEquals(32, preferAbove.y());
+        assertEquals(190, preferAbove.x());
+        assertTrue(preferAbove.y() + 44 <= 80);
 
         // 下方空间不足时落到列表上方
         ThinkingSliderOptions.PopoverPosition above = ThinkingSliderOptions.placePopover(
-                126, 100, 220, 112, 132, 16, 156, 44, 4, 8, 427, 240);
+                126, 100, 220, 112, 132, 16, 156, 44, 4, 8, 427, 240, 150);
         assertEquals(52, above.y());
         assertTrue(above.y() + 44 <= 100);
+    }
+
+    @Test
+    void placePopoverSideBottomDoesNotExceedPopupBottom() {
+        // 宽屏右展，锚定最末行：底边钳制在列表底边（160 + 48 = 208），不向下压住下方按钮栏
+        ThinkingSliderOptions.PopoverPosition rightLastRow = ThinkingSliderOptions.placePopover(
+                303, 160, 150, 48, 192, 16, 156, 44, 4, 8, 640, 360, 210);
+        assertEquals(457, rightLastRow.x());
+        assertEquals(164, rightLastRow.y());
+        assertEquals(208, rightLastRow.y() + 44);
+
+        // 中窄屏左展，锚定最末行：底边同样不超过列表底边
+        ThinkingSliderOptions.PopoverPosition leftLastRow = ThinkingSliderOptions.placePopover(
+                223, 160, 150, 48, 192, 16, 156, 44, 4, 8, 480, 360, 210);
+        assertEquals(63, leftLastRow.x());
+        assertEquals(164, leftLastRow.y());
+        assertEquals(208, leftLastRow.y() + 44);
+
+        // 列表高度（32px）小于面板高度（44px）时，底边仍贴齐列表底边，顶部向上延伸而非向下侵入
+        ThinkingSliderOptions.PopoverPosition shortPopup = ThinkingSliderOptions.placePopover(
+                303, 176, 150, 32, 192, 16, 156, 44, 4, 8, 640, 360, 210);
+        assertEquals(164, shortPopup.y());
+        assertEquals(208, shortPopup.y() + 44);
+    }
+
+    @Test
+    void placePopoverNarrowWindowAvoidsButtonBarAndInputBox() {
+        // 427x240 下 TLM 按钮栏顶边为 150、输入框顶边为 178，6 行列表为 [126, 346) x [50, 146)
+        // 末行（顶边 130）：列表下方候选 y=150 会压住 LLM 按钮与输入框，应继续尝试锚定行上方得到 (190, 82)
+        ThinkingSliderOptions.PopoverPosition lastRow = ThinkingSliderOptions.placePopover(
+                126, 50, 220, 96, 130, 16, 156, 44, 4, 8, 427, 240, 150);
+        assertEquals(190, lastRow.x());
+        assertEquals(82, lastRow.y());
+        assertTrue(lastRow.y() + 44 <= 130);
+        assertTrue(lastRow.y() + 44 <= 150);
+
+        // 首行（顶边 50）：列表上方与锚定行上方均超出边距，落到锚定行下方 (190, 70)，不盖住首行入口与按钮栏
+        ThinkingSliderOptions.PopoverPosition firstRow = ThinkingSliderOptions.placePopover(
+                126, 50, 220, 96, 50, 16, 156, 44, 4, 8, 427, 240, 150);
+        assertEquals(190, firstRow.x());
+        assertEquals(70, firstRow.y());
+        assertTrue(firstRow.y() >= 50 + 16);
+        assertTrue(firstRow.y() + 44 <= 150);
+
+        // 第 4 行（顶边 98）：锚定行上方 (190, 50) 底边为 94，既不压该行也不碰按钮栏
+        ThinkingSliderOptions.PopoverPosition middleRow = ThinkingSliderOptions.placePopover(
+                126, 50, 220, 96, 98, 16, 156, 44, 4, 8, 427, 240, 150);
+        assertEquals(190, middleRow.x());
+        assertEquals(50, middleRow.y());
+        assertTrue(middleRow.y() + 44 <= 98);
+    }
+
+    @Test
+    void placePopoverBelowPopupAndFallbackRespectBottomLimit() {
+        // 下方候选确实位于 bottomLimitY 上方时仍正常选用列表下方
+        ThinkingSliderOptions.PopoverPosition below = ThinkingSliderOptions.placePopover(
+                100, 30, 220, 20, 34, 16, 156, 44, 4, 8, 427, 240, 100);
+        assertEquals(164, below.x());
+        assertEquals(54, below.y());
+
+        // 列表下方与锚定行下方均超过 bottomLimitY 时继续跳过，最终回退也不越过 bottomLimitY
+        ThinkingSliderOptions.PopoverPosition fallback = ThinkingSliderOptions.placePopover(
+                126, 48, 220, 56, 48, 16, 156, 44, 4, 8, 427, 240, 108);
+        assertEquals(263, fallback.x());
+        assertEquals(34, fallback.y());
+        assertTrue(fallback.y() + 44 <= 108);
     }
 }
