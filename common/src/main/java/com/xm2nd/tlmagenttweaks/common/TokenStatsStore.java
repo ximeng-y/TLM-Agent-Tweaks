@@ -2,7 +2,6 @@ package com.xm2nd.tlmagenttweaks.common;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +10,7 @@ import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +20,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,8 +37,12 @@ import java.util.regex.Pattern;
 public class TokenStatsStore {
     /** (day, ownerUuid, siteId, model) → 聚合行 */
     private final ConcurrentHashMap<RowKey, TokenUsageRecord> rows = new ConcurrentHashMap<>();
-    /** 有未落盘数据的月份（monthKey = year * 12 + month） */
+    /** 有未落盘数据的月份（monthKey = year * 12 + month - 1） */
     private final Set<Integer> dirtyMonths = ConcurrentHashMap.newKeySet();
+    /** 加载失败的月份（monthKey 口径同上），由 stateLock 保护；这些月份禁止落盘覆盖原文件 */
+    private final Set<Integer> blockedMonths = new HashSet<>();
+    /** 统计目录整体加载失败（无法枚举已有文件）标记，由 stateLock 保护；为 true 时禁止该目录全部落盘 */
+    private boolean dirLoadBlocked;
     /** 状态锁：保护「行累加 + 月份标脏」及「快照复制 + 脏标记移交」的原子性 */
     private final Object stateLock = new Object();
 
@@ -223,38 +228,67 @@ public class TokenStatsStore {
 
     // ---------- 持久化 ----------
 
-    /** 从目录加载全部月度文件 */
+    /**
+     * 从目录加载全部月度文件。
+     * <p>
+     * 明确确认目录或单个文件不存在时按首次运行处理；已有文件读取或解析失败时只保护该月，
+     * 不进入内存、不影响其他月份加载与查询；目录整体无法枚举时保护整个目录并抛出异常。
+     * 保护状态只能由后续成功的加载解除。
+     */
     public void load(Path dir) {
+        if (Files.notExists(dir)) {
+            // 明确确认目录不存在：按首次运行发布空数据，允许后续创建目录与月度文件
+            synchronized (stateLock) {
+                rows.clear();
+                dirtyMonths.clear();
+                blockedMonths.clear();
+                dirLoadBlocked = false;
+            }
+            return;
+        }
         // 磁盘读取不放入状态锁，仅在回写内存状态时短暂持锁
         List<TokenUsageRecord> loadedRows = new ArrayList<>();
-        if (Files.isDirectory(dir)) {
-            try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "stats-*.json")) {
-                for (Path file : stream) {
-                    Matcher matcher = FILE_PATTERN.matcher(file.getFileName().toString());
-                    if (!matcher.matches()) {
-                        continue;
+        Set<Integer> failedMonths = new HashSet<>();
+        boolean dirFailed = false;
+        Exception dirFailure = null;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "stats-*.json")) {
+            for (Path file : stream) {
+                Matcher matcher = FILE_PATTERN.matcher(file.getFileName().toString());
+                if (!matcher.matches()) {
+                    continue;
+                }
+                int year = Integer.parseInt(matcher.group(1));
+                int month = Integer.parseInt(matcher.group(2));
+                if (month < 1 || month > 12) {
+                    LOGGER.warn("统计文件名月份非法，已忽略: {}（月份 {} 不在 1-12 范围内）", file, month);
+                    continue;
+                }
+                int monthKey = year * 12 + month - 1;
+                try {
+                    List<TokenUsageRecord> loaded = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), ROW_LIST_TYPE);
+                    if (loaded == null) {
+                        throw new IllegalStateException("内容为空或顶层为 null");
                     }
-                    try {
-                        List<TokenUsageRecord> loaded = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), ROW_LIST_TYPE);
-                        if (loaded == null) {
+                    List<TokenUsageRecord> fileRows = new ArrayList<>();
+                    for (TokenUsageRecord row : loaded) {
+                        // 数组中的 null 元素不阻断后续有效行
+                        if (row == null || row.ownerUuid == null || row.siteId == null || row.model == null) {
                             continue;
                         }
-                        for (TokenUsageRecord row : loaded) {
-                            // 数组中的 null 元素不阻断后续有效行
-                            if (row == null || row.ownerUuid == null || row.siteId == null || row.model == null) {
-                                continue;
-                            }
-                            // ownerUuid 是不透明字符串：历史坏 UUID 原样保留，不解析、不修复、不因格式跳过
-                            loadedRows.add(row);
-                        }
-                    } catch (JsonSyntaxException e) {
-                        // 单个文件损坏只跳过该月，不影响其余数据
-                        LOGGER.warn("统计文件 {} 损坏，已跳过该月数据", file.getFileName(), e);
+                        // ownerUuid 是不透明字符串：历史坏 UUID 原样保留，不解析、不修复、不因格式跳过
+                        fileRows.add(row);
                     }
+                    loadedRows.addAll(fileRows);
+                } catch (Exception e) {
+                    // 单个文件失败只保护该月并继续读取其他月份
+                    failedMonths.add(monthKey);
+                    LOGGER.warn("统计文件 {} 读取或解析失败，已保护原文件不再覆盖；本次运行该月新增用量仅保留在内存，"
+                            + "停服后不会写入该月文件。修复原文件后重新加载可解除保护。原因: {}", file, e.toString(), e);
                 }
-            } catch (IOException e) {
-                throw new IllegalStateException("统计目录不可读: " + dir, e);
             }
+        } catch (IOException | DirectoryIteratorException e) {
+            dirFailed = true;
+            dirFailure = e;
         }
         synchronized (stateLock) {
             rows.clear();
@@ -262,6 +296,12 @@ public class TokenStatsStore {
             for (TokenUsageRecord row : loadedRows) {
                 rows.put(new RowKey(row.day, row.ownerUuid, row.siteId, row.model), row);
             }
+            blockedMonths.clear();
+            blockedMonths.addAll(failedMonths);
+            dirLoadBlocked = dirFailed;
+        }
+        if (dirFailed) {
+            throw new IllegalStateException("统计目录不可读: " + dir, dirFailure);
         }
     }
 
@@ -276,10 +316,21 @@ public class TokenStatsStore {
     public void flush(Path dir) throws IOException {
         List<Integer> months;
         synchronized (stateLock) {
-            if (dirtyMonths.isEmpty()) {
+            // 目录级加载失败时禁止向该目录写入任何统计，也不能当作首次运行
+            if (dirLoadBlocked || dirtyMonths.isEmpty()) {
                 return;
             }
-            months = List.copyOf(dirtyMonths);
+            // 受保护月份不进入快照移交和写盘，保留其脏标记
+            months = new ArrayList<>();
+            for (Integer monthKey : dirtyMonths) {
+                if (!blockedMonths.contains(monthKey)) {
+                    months.add(monthKey);
+                }
+            }
+        }
+        // 全部脏月份均受保护时不创建目录、不写盘
+        if (months.isEmpty()) {
+            return;
         }
         Files.createDirectories(dir);
         for (Integer monthKey : months) {

@@ -78,13 +78,15 @@ public final class TokenStatsService {
             statsDir = server.getWorldPath(new net.minecraft.world.level.storage.LevelResource("tlm_agent_tweaks"));
             STORE.load(statsDir);
         } catch (Exception e) {
-            TlmAgentTweaks.LOGGER.error("token 统计数据加载失败，本次启动将从空数据开始", e);
+            // 单个损坏月份已由 common 单独保护并记录；此处仅对应目录整体不可读
+            TlmAgentTweaks.LOGGER.error("token 统计数据目录加载失败，已开启目录级落盘保护，本次启动不会覆盖原统计文件；"
+                    + "请修复后重新加载: {}", statsDir, e);
         }
         try {
             pricesFile = FMLPaths.CONFIGDIR.get().resolve("tlm_agent_tweaks").resolve("prices.json");
             PRICES.load(pricesFile);
         } catch (Exception e) {
-            TlmAgentTweaks.LOGGER.error("模型价格表加载失败", e);
+            TlmAgentTweaks.LOGGER.error("模型价格表加载失败，原文件已受保护，本次启动不会覆盖；请修复后重新加载: {}", pricesFile, e);
         }
         lastFlushMs = System.currentTimeMillis();
     }
@@ -113,14 +115,26 @@ public final class TokenStatsService {
         }
     }
 
-    public static void savePrices() {
+    /**
+     * 保存价格表并返回明确结果。
+     * <p>
+     * 只有正式文件完成替换才返回 {@link PriceSaveResult#SUCCESS}；加载失败保护或路径未初始化、
+     * 写盘失败均不会报告成功。
+     */
+    public static PriceSaveResult savePrices() {
         if (pricesFile == null) {
-            return;
+            TlmAgentTweaks.LOGGER.error("模型价格表保存失败：价格文件路径尚未初始化");
+            return PriceSaveResult.WRITE_FAILED;
         }
         try {
-            PRICES.save(pricesFile);
+            if (!PRICES.save(pricesFile)) {
+                TlmAgentTweaks.LOGGER.warn("模型价格表处于加载失败保护状态，已拒绝保存: {}；请修复原文件后重新加载", pricesFile);
+                return PriceSaveResult.BLOCKED_LOAD_FAILURE;
+            }
+            return PriceSaveResult.SUCCESS;
         } catch (IOException e) {
-            TlmAgentTweaks.LOGGER.error("模型价格表保存失败", e);
+            TlmAgentTweaks.LOGGER.error("模型价格表保存失败: {}", pricesFile, e);
+            return PriceSaveResult.WRITE_FAILED;
         }
     }
 
@@ -217,10 +231,28 @@ public final class TokenStatsService {
 
     // ---------- 价格 ----------
 
-    /** 写入一条价格并立即落盘；price 传 null 表示清除该币种配置 */
-    public static void setPrice(String siteId, String model, PriceTable.Currency currency, Price4 price) {
+    /** 价格保存结果：供调用方区分写入成功、加载失败受保护拒绝、写盘失败 */
+    public enum PriceSaveResult {
+        /** 正式价格文件已完成替换 */
+        SUCCESS,
+        /** 价格表处于加载失败保护状态，未写入原文件 */
+        BLOCKED_LOAD_FAILURE,
+        /** 已尝试保存但写入失败，或价格文件路径尚未初始化 */
+        WRITE_FAILED
+    }
+
+    /**
+     * 写入一条价格并立即落盘；price 传 null 表示清除该币种配置。
+     * <p>
+     * 加载失败保护状态下不修改内存价格，直接返回 {@link PriceSaveResult#BLOCKED_LOAD_FAILURE}。
+     */
+    public static PriceSaveResult setPrice(String siteId, String model, PriceTable.Currency currency, Price4 price) {
+        if (PRICES.isSaveBlocked()) {
+            TlmAgentTweaks.LOGGER.warn("模型价格表处于加载失败保护状态，已拒绝修改价格: {}；请修复原文件后重新加载", pricesFile);
+            return PriceSaveResult.BLOCKED_LOAD_FAILURE;
+        }
         PRICES.setPrice(siteId, model, currency, price);
-        savePrices();
+        return savePrices();
     }
 
     public static boolean isAdmin(net.minecraft.server.level.ServerPlayer player) {

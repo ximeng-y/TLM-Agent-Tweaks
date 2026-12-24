@@ -24,6 +24,8 @@ import java.util.Optional;
 public class PriceTable {
     /** siteId → model → 币种 → 价格 */
     private final Map<String, Map<String, CurrencyPrices>> table = new LinkedHashMap<>();
+    /** 已有文件加载失败后置为 true，拒绝覆盖原文件；仅由后续成功加载或确认文件不存在解除 */
+    private boolean saveBlocked;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Type TABLE_TYPE = new TypeToken<Map<String, Map<String, CurrencyPrices>>>() {
@@ -102,7 +104,21 @@ public class PriceTable {
         }));
     }
 
-    public synchronized void save(Path file) throws IOException {
+    /** 是否因文件加载失败而禁止保存 */
+    public synchronized boolean isSaveBlocked() {
+        return saveBlocked;
+    }
+
+    /**
+     * 保存价格表到文件。
+     *
+     * @return {@code false} 表示处于加载失败保护状态、未执行任何写盘操作；{@code true} 表示正式文件已完成替换
+     * @throws IOException 实际写盘或替换失败
+     */
+    public synchronized boolean save(Path file) throws IOException {
+        if (saveBlocked) {
+            return false;
+        }
         Files.createDirectories(file.getParent());
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         Files.writeString(tmp, GSON.toJson(table, TABLE_TYPE), StandardCharsets.UTF_8);
@@ -111,20 +127,33 @@ public class PriceTable {
         } catch (AtomicMoveNotSupportedException e) {
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
         }
+        return true;
     }
 
+    /**
+     * 从文件加载价格表。
+     * <p>
+     * 先完整读取并解析到局部映射，成功后才替换内存价格表；加载失败时保留现有内存价格表，
+     * 标记为禁止保存并抛出带文件路径与原始原因的异常。
+     */
     public synchronized void load(Path file) {
-        table.clear();
-        if (!Files.isRegularFile(file)) {
+        if (Files.notExists(file)) {
+            // 明确确认文件不存在：按首次运行创建空表，允许后续保存创建文件
+            table.clear();
+            saveBlocked = false;
             return;
         }
         try {
-            Map<String, Map<String, CurrencyPrices>> loaded =
-                    GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), TABLE_TYPE);
-            if (loaded != null) {
-                table.putAll(loaded);
+            String json = Files.readString(file, StandardCharsets.UTF_8);
+            Map<String, Map<String, CurrencyPrices>> loaded = GSON.fromJson(json, TABLE_TYPE);
+            if (loaded == null) {
+                throw new IllegalStateException("内容为空或顶层为 null");
             }
+            table.clear();
+            table.putAll(loaded);
+            saveBlocked = false;
         } catch (Exception e) {
+            saveBlocked = true;
             throw new IllegalStateException("价格表文件损坏或不可读: " + file, e);
         }
     }
