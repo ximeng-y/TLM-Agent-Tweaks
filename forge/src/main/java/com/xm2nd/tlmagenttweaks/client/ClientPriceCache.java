@@ -54,4 +54,11 @@ public final class ClientPriceCache {
         }
         return false;
     }
+
+    /** 重置上一连接遗留的价格表、权限拒绝与版本状态，供退出连接时调用。 */
+    public static void clear() {
+        table = Map.of();
+        denied = false;
+        version = 0;
+    }
 }

@@ -46,4 +46,10 @@ public final class ClientThinkingConfigCache {
         ThinkingConfigPayload.CurrentChoice current = CURRENT;
         return current != null && current.entityId() == entityId ? current : null;
     }
+
+    /** 清空全部模型思考配置与当前女仆选择，供退出连接时调用。 */
+    public static void clear() {
+        CONFIGS = Map.of();
+        CURRENT = null;
+    }
 }
