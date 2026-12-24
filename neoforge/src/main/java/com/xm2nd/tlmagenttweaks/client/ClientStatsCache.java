@@ -68,4 +68,15 @@ public final class ClientStatsCache {
     public static boolean denied() {
         return denied;
     }
+
+    /** 重置上一连接遗留的统计缓存、窗口、权限与版本状态，供退出连接时调用。 */
+    public static void clear() {
+        ranking = List.of();
+        detail = null;
+        buckets = List.of();
+        serverWindowDays = 30;
+        lastViewType = -1;
+        denied = false;
+        version = 0;
+    }
 }

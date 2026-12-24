@@ -39,6 +39,7 @@ public class TlmAgentTweaks {
             // 客户端本地配置（独立的 CLIENT 配置文件，不加入 COMMON，也不同步到服务器）
             com.xm2nd.tlmagenttweaks.client.ClientConfig.register();
             NeoForge.EVENT_BUS.register(com.xm2nd.tlmagenttweaks.client.ServerPresenceGate.class);
+            NeoForge.EVENT_BUS.register(com.xm2nd.tlmagenttweaks.client.ClientCacheLifecycle.class);
             NeoForge.EVENT_BUS.register(
                     com.xm2nd.tlmagenttweaks.client.thinking.ThinkingDisplayClientLifecycle.class);
             NeoForge.EVENT_BUS.register(com.xm2nd.tlmagenttweaks.client.gui.SettingsNavigationController.class);
