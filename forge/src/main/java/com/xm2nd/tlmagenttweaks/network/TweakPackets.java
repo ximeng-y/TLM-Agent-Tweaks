@@ -78,7 +78,8 @@ public final class TweakPackets {
         toServer(created, RequestPriceTablePayload.class, 6, TweakPackets::handlePriceTableRequest);
         toServer(created, SaveModelPricePayload.class, 7, TweakPackets::handleSavePrice);
         toClient(created, PriceTablePayload.class, 8, TweakPackets::handlePriceTable);
-        toClient(created, PriceDeniedPayload.class, 10, TweakPackets::handlePriceDenied);
+        // 同一通道编号不分收发方向，10 已被思考配置请求占用，拒绝包使用未占用的 17
+        toClient(created, PriceDeniedPayload.class, 17, TweakPackets::handlePriceDenied);
 
         // 思考链展示快照：不支持它的客户端照常进服（不接收即可）
         toClient(created, ThinkingDisplayPayload.class, 9, TweakPackets::handleThinkingDisplay);
