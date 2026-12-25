@@ -24,10 +24,15 @@ import java.util.UUID;
  */
 public final class ChatVisibilityService {
 
-    /** 开启全局可见与玩家登录时发送的黄字通知原文（不使用翻译 key，未装本 mod 的客户端也能完整显示）。 */
+    /**
+     * 开启全局可见与玩家登录时发送的黄字通知原文。
+     * 统一提示同时覆盖已安装与未安装本 mod 的客户端，说明设置入口仅在客户端安装本 mod 后可用；
+     * 使用原生文本，未装本 mod 的客户端也能完整显示。
+     */
     private static final String GLOBAL_NOTICE =
-            "当前服务器已开启玩家与女仆聊天内容全局可见，若不希望自己与女仆的聊天内容全局可见，"
-                    + "可对女仆按 T 后点击🧩进入配置页面进行关闭";
+            "当前服务器已开启玩家与女仆普通对话全局可见，未设为私密的对话内容会公开。"
+                    + "若客户端已安装 TLM-Agent-Tweaks，可对女仆按 T，点击 🧩 进入设置页，勾选“我的对话设为私密”；"
+                    + "若客户端未安装 TLM-Agent-Tweaks，则没有此设置入口，需先在客户端安装该 Mod 才能使用该设置页。";
 
     private static volatile MinecraftServer activeServer;
 
