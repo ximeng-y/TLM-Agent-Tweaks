@@ -298,7 +298,7 @@ public class TokenStatsScreen extends Screen {
             return this.playerDropdown.scrolled(scrollY, this.ranking.size(), this.playerSelector, this.height);
         }
         if (this.tab == TAB_RANKING) {
-            this.rankingView.scrolled(scrollY);
+            this.rankingView.scrolled(scrollY, this.height, this.ranking.size());
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollY);

@@ -52,6 +52,8 @@
   "gui.tlm_agent_tweaks.stats.player.hit_rate": "Cache hit rate",
   "gui.tlm_agent_tweaks.stats.cost.cny": "Cost (CNY)",
   "gui.tlm_agent_tweaks.stats.cost.usd": "Cost (USD)",
+  "gui.tlm_agent_tweaks.stats.cost.unknown": "No price in this currency; cost unknown",
+  "gui.tlm_agent_tweaks.stats.cost.no_usage": "No usage",
   "gui.tlm_agent_tweaks.stats.server.window": "Granularity: %s",
 
   "gui.tlm_agent_tweaks.price.title": "Model Price Settings",
