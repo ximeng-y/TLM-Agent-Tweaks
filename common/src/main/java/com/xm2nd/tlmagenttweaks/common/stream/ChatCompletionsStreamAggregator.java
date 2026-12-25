@@ -39,7 +39,7 @@ public final class ChatCompletionsStreamAggregator implements ProtocolStreamAggr
         }
         JsonObject chunk = StreamJson.parseObject(data, "Chat Completions");
         if (chunk.has("error") && !chunk.get("error").isJsonNull()) {
-            throw new ProtocolException("Chat Completions stream returned an error chunk: "
+            throw new StreamServiceException("Chat Completions stream returned an error chunk: "
                     + errorMessage(chunk.get("error")));
         }
         if (id == null) {

@@ -53,8 +53,8 @@ public final class ResponsesStreamAggregator implements ProtocolStreamAggregator
             case "response.incomplete" -> {
                 JsonObject response = requiredResponse(event);
                 status = StreamJson.stringOr(response, "status", "incomplete");
-                throw new ProtocolException("Responses stream ended incomplete: "
-                        + StreamJson.stringOr(response, "incomplete_details", "no details"));
+                throw new StreamServiceException("Responses stream ended incomplete: "
+                        + incompleteDetails(response.get("incomplete_details")));
             }
             case "response.failed" -> {
                 JsonObject response = requiredResponse(event);
@@ -294,6 +294,26 @@ public final class ResponsesStreamAggregator implements ProtocolStreamAggregator
         if (listener != null && delta != null && !delta.isEmpty()) {
             listener.onEvent(StreamEvent.text(null, type, delta));
         }
+    }
+
+    /** 提取未完成终态的说明文本，兼容对象形式的 incomplete_details 与既有字符串形式。 */
+    private static String incompleteDetails(JsonElement details) {
+        if (details == null || details.isJsonNull()) {
+            return "no details";
+        }
+        if (details.isJsonPrimitive() && details.getAsJsonPrimitive().isString()) {
+            return details.getAsString();
+        }
+        if (details.isJsonObject()) {
+            JsonElement reason = details.getAsJsonObject().get("reason");
+            if (reason != null && reason.isJsonPrimitive() && reason.getAsJsonPrimitive().isString()) {
+                String text = reason.getAsString();
+                if (!text.isBlank()) {
+                    return text;
+                }
+            }
+        }
+        return details.toString();
     }
 
     private static String errorMessage(JsonElement error) {
