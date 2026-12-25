@@ -48,7 +48,7 @@ import java.util.function.Supplier;
  */
 public final class TweakPackets {
 
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "2";
 
     private static SimpleChannel channel;
 
@@ -349,13 +349,24 @@ public final class TweakPackets {
         if (serverPlayer == null) {
             return;
         }
+        UUID requestId = payload.requestId();
         if (!TokenStatsService.isAdmin(serverPlayer)) {
             serverPlayer.sendSystemMessage(Component.translatable("gui.tlm_agent_tweaks.price.denied")
                     .withStyle(net.minecraft.ChatFormatting.RED));
-            reply(new PriceDeniedPayload(), context);
+            reply(new PriceDeniedPayload(requestId), context);
             return;
         }
-        reply(new PriceTablePayload(TokenStatsService.prices().snapshot()), context);
+        // 以服务端完整站点配置为准，不检查启用状态，也不依赖仅含启用站点的客户端同步表
+        if (!isPriceModelSaved(payload.siteId(), payload.model())) {
+            reply(priceFailurePayload(requestId, PriceTablePayload.INVALID_MODEL), context);
+            return;
+        }
+        if (TokenStatsService.prices().isSaveBlocked()) {
+            reply(priceFailurePayload(requestId, PriceTablePayload.BLOCKED_LOAD_FAILURE), context);
+            return;
+        }
+        reply(new PriceTablePayload(requestId, PriceTablePayload.LOADED,
+                TokenStatsService.hasUnsavedPriceChanges(), TokenStatsService.prices().snapshot()), context);
     }
 
     private static void handlePriceTable(PriceTablePayload payload, Supplier<NetworkEvent.Context> ctx) {
@@ -372,44 +383,84 @@ public final class TweakPackets {
         if (serverPlayer == null) {
             return;
         }
+        UUID requestId = payload.requestId();
         if (!TokenStatsService.isAdmin(serverPlayer)) {
             serverPlayer.sendSystemMessage(Component.translatable("gui.tlm_agent_tweaks.price.denied")
                     .withStyle(net.minecraft.ChatFormatting.RED));
+            reply(new PriceDeniedPayload(requestId), context);
             return;
         }
-        // 站点/模型必须存在于管理员配置的可用站点表，拒绝任意伪造键
-        LLMSite site = AvailableSites.getLLMSite(payload.siteId());
-        if (!(site instanceof LLMOpenAISite openAiSite) || !openAiSite.modelEntries().containsKey(payload.model())) {
+        // 每次写入都重新校验站点/模型是否仍在服务端配置中，不检查启用状态
+        if (!isPriceModelSaved(payload.siteId(), payload.model())) {
             serverPlayer.sendSystemMessage(Component.translatable("message.tlm_agent_tweaks.price.invalid_model")
                     .withStyle(net.minecraft.ChatFormatting.RED));
+            reply(priceFailurePayload(requestId, PriceTablePayload.INVALID_MODEL), context);
             return;
         }
-        PriceTable.Currency currency = switch (payload.currency()) {
+        String currencyName = payload.currency();
+        PriceTable.Currency currency = currencyName == null ? null : switch (currencyName) {
             case "cny" -> PriceTable.Currency.CNY;
             case "usd" -> PriceTable.Currency.USD;
             default -> null;
         };
-        if (currency == null) {
-            return;
-        }
-        if (payload.clear()) {
-            TokenStatsService.setPrice(payload.siteId(), payload.model(), currency, null);
-            serverPlayer.sendSystemMessage(Component.translatable("message.tlm_agent_tweaks.price.cleared",
-                    payload.model()));
-        } else {
+        Price4 price = null;
+        boolean validRequest = currency != null;
+        if (validRequest && !payload.clear()) {
             // 载荷构造已保证非清除时恰好四个价格，这里只做数值语义校验
             double[] values = payload.values();
             for (double value : values) {
                 if (Double.isNaN(value) || Double.isInfinite(value) || value < 0) {
-                    return;
+                    validRequest = false;
+                    break;
                 }
             }
-            TokenStatsService.setPrice(payload.siteId(), payload.model(), currency,
-                    new Price4(values[0], values[1], values[2], values[3]));
-            serverPlayer.sendSystemMessage(Component.translatable("message.tlm_agent_tweaks.price.saved",
-                    payload.model()));
+            if (validRequest) {
+                price = new Price4(values[0], values[1], values[2], values[3]);
+            }
         }
-        reply(new PriceTablePayload(TokenStatsService.prices().snapshot()), context);
+        if (!validRequest) {
+            serverPlayer.sendSystemMessage(Component.translatable("message.tlm_agent_tweaks.price.invalid_request")
+                    .withStyle(net.minecraft.ChatFormatting.RED));
+            reply(priceFailurePayload(requestId, PriceTablePayload.INVALID_REQUEST), context);
+            return;
+        }
+        TokenStatsService.PriceSaveResult result =
+                TokenStatsService.setPrice(payload.siteId(), payload.model(), currency, price);
+        switch (result) {
+            case SUCCESS -> {
+                // 只有正式落盘成功才提示成功并下发成功快照
+                serverPlayer.sendSystemMessage(Component.translatable(payload.clear()
+                        ? "message.tlm_agent_tweaks.price.cleared" : "message.tlm_agent_tweaks.price.saved",
+                        payload.model()));
+                reply(new PriceTablePayload(requestId,
+                        payload.clear() ? PriceTablePayload.CLEARED : PriceTablePayload.SAVED,
+                        TokenStatsService.hasUnsavedPriceChanges(), TokenStatsService.prices().snapshot()), context);
+            }
+            case BLOCKED_LOAD_FAILURE -> {
+                serverPlayer.sendSystemMessage(Component.translatable("message.tlm_agent_tweaks.price.load_blocked")
+                        .withStyle(net.minecraft.ChatFormatting.RED));
+                reply(priceFailurePayload(requestId, PriceTablePayload.BLOCKED_LOAD_FAILURE), context);
+            }
+            case WRITE_FAILED -> {
+                serverPlayer.sendSystemMessage(Component.translatable("message.tlm_agent_tweaks.price.write_failed")
+                        .withStyle(net.minecraft.ChatFormatting.RED));
+                reply(priceFailurePayload(requestId, PriceTablePayload.WRITE_FAILED), context);
+            }
+        }
+    }
+
+    /** 站点/模型非空且存在于服务端已保存配置（含未启用站点） */
+    private static boolean isPriceModelSaved(String siteId, String model) {
+        if (siteId == null || siteId.isBlank() || model == null || model.isBlank()) {
+            return false;
+        }
+        LLMSite site = AvailableSites.getLLMSite(siteId);
+        return site instanceof LLMOpenAISite openAiSite && openAiSite.modelEntries().containsKey(model);
+    }
+
+    /** 失败结果回包：携带空映射与当前整表未落盘标记，不发送价格快照供页面误判成功 */
+    private static PriceTablePayload priceFailurePayload(UUID requestId, int resultCode) {
+        return new PriceTablePayload(requestId, resultCode, TokenStatsService.hasUnsavedPriceChanges(), Map.of());
     }
 
     // ---------- 思考链展示 ----------

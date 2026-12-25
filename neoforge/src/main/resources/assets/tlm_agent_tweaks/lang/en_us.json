@@ -73,6 +73,8 @@
   "gui.tlm_agent_tweaks.price.loading": "Loading price table…",
   "gui.tlm_agent_tweaks.price.denied": "No permission: only admins can manage model prices",
   "gui.tlm_agent_tweaks.price.save_site_model_first": "Save the site and current model first",
+  "gui.tlm_agent_tweaks.price.unit": "Price unit: per million tokens",
+  "gui.tlm_agent_tweaks.price.unsaved_changes": "Some price changes have not been saved to the file and may be lost after a restart",
 
   "disconnect.tlm_agent_tweaks.missing_server": "Cannot join: this server does not have TLM Agent Tweaks installed (server-side support is required)",
 
@@ -87,7 +89,10 @@
   "message.tlm_agent_tweaks.stats.denied": "Only admins can view token stats",
   "message.tlm_agent_tweaks.price.saved": "Price saved for model %s",
   "message.tlm_agent_tweaks.price.cleared": "Price cleared for model %s",
-  "message.tlm_agent_tweaks.price.invalid_model": "Site or model not in the available list, save rejected",
+  "message.tlm_agent_tweaks.price.invalid_model": "The site or model is not saved or has been deleted; prices cannot be configured",
+  "message.tlm_agent_tweaks.price.load_blocked": "The price file could not be loaded. Changes are blocked until the file is repaired and reloaded",
+  "message.tlm_agent_tweaks.price.write_failed": "Could not write the price file. This operation has not been saved",
+  "message.tlm_agent_tweaks.price.invalid_request": "Invalid price request. Check the currency and entered values",
 
   "chat.tlm_agent_tweaks.retry": "Request failed, retrying in %s s (attempt %s/%s)",
   "chat.tlm_agent_tweaks.retry.rate_limited": "Too many requests, retrying in %s s (attempt %s/%s)",

@@ -35,6 +35,8 @@ public final class TokenStatsService {
 
     private static Path statsDir;
     private static Path pricesFile;
+    /** 整张价格表是否有已改入内存但尚未成功写入文件的更改；一次成功落盘会全部清除 */
+    private static volatile boolean pricesHaveUnsavedChanges;
     private static volatile long lastFlushMs;
 
     private TokenStatsService() {
@@ -82,6 +84,7 @@ public final class TokenStatsService {
             TlmAgentTweaks.LOGGER.error("token 统计数据目录加载失败，已开启目录级落盘保护，本次启动不会覆盖原统计文件；"
                     + "请修复后重新加载: {}", statsDir, e);
         }
+        pricesHaveUnsavedChanges = false;
         try {
             pricesFile = FMLPaths.CONFIGDIR.get().resolve("tlm_agent_tweaks").resolve("prices.json");
             PRICES.load(pricesFile);
@@ -131,6 +134,7 @@ public final class TokenStatsService {
                 TlmAgentTweaks.LOGGER.warn("模型价格表处于加载失败保护状态，已拒绝保存: {}；请修复原文件后重新加载", pricesFile);
                 return PriceSaveResult.BLOCKED_LOAD_FAILURE;
             }
+            pricesHaveUnsavedChanges = false;
             return PriceSaveResult.SUCCESS;
         } catch (IOException e) {
             TlmAgentTweaks.LOGGER.error("模型价格表保存失败: {}", pricesFile, e);
@@ -252,7 +256,13 @@ public final class TokenStatsService {
             return PriceSaveResult.BLOCKED_LOAD_FAILURE;
         }
         PRICES.setPrice(siteId, model, currency, price);
+        pricesHaveUnsavedChanges = true;
         return savePrices();
+    }
+
+    /** 整张价格表是否有尚未成功写入文件的更改（只读状态，不随单次失败回滚内存） */
+    public static boolean hasUnsavedPriceChanges() {
+        return pricesHaveUnsavedChanges;
     }
 
     public static boolean isAdmin(net.minecraft.server.level.ServerPlayer player) {
