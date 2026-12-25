@@ -34,9 +34,9 @@ import java.util.List;
  */
 @Mixin(HistoryAIChatScreen.class)
 public abstract class HistoryAIChatScreenMixin extends Screen implements HistoryCompressionView {
-    /** 轮询间隔（帧数）；改用 render 驱动后按帧计数节流，避免每帧发包。 */
+    /** 轮询间隔（纳秒）；按实际经过时间节流，避免轮询频率随帧率增长。 */
     @Unique
-    private static final int tlmAgentTweaks$POLL_INTERVAL = 20;
+    private static final long tlmAgentTweaks$POLL_INTERVAL_NANOS = 1_000_000_000L;
 
     @Shadow(remap = false) @Final private EntityMaid maid;
     @Shadow(remap = false) @Final private List<LLMMessage> history;
@@ -48,21 +48,21 @@ public abstract class HistoryAIChatScreenMixin extends Screen implements History
     @Unique private FlatColorButton tlmAgentTweaks$compressButton;
     @Unique private boolean tlmAgentTweaks$running = true;
     @Unique private boolean tlmAgentTweaks$refreshing;
-    @Unique private int tlmAgentTweaks$pollTicks;
+    /** 最近一次状态查询或本轮压缩请求发起时的计时基准。 */
+    @Unique private long tlmAgentTweaks$lastPollNanos;
 
     protected HistoryAIChatScreenMixin() {
         super(Component.empty());
     }
 
     /**
-     * 页面重建时重新开始轮询：外层刷新（{@code tlmAgentTweaks$refreshing}）期间不重置，
-     * 否则刷新会把正在进行的任务状态当成新任务。
+     * 页面重建时按新打开页面处理：外层刷新（{@code tlmAgentTweaks$refreshing}）期间不重置，
+     * 否则刷新会把正在进行的任务状态当成新任务。计时基准由实际发送请求时建立。
      */
     @Inject(method = "transformMessage", at = @At("HEAD"), remap = false)
     private void tlmAgentTweaks$prepareStateQuery(CallbackInfo ci) {
         if (!this.tlmAgentTweaks$refreshing) {
             this.tlmAgentTweaks$running = true;
-            this.tlmAgentTweaks$pollTicks = 0;
         }
     }
 
@@ -79,12 +79,14 @@ public abstract class HistoryAIChatScreenMixin extends Screen implements History
                 this.getRightColumnLeft(), this.getClearButtonY() - 26, 120, 20,
                 Component.empty(), button -> {
                     this.tlmAgentTweaks$running = true;
-                    this.tlmAgentTweaks$pollTicks = 0;
+                    this.tlmAgentTweaks$lastPollNanos = System.nanoTime();
                     this.tlmAgentTweaks$updateButton();
                     TweakPackets.sendToServer(new RequestCompressHistoryPayload(this.maid.getId()));
                 }));
         this.tlmAgentTweaks$updateButton();
         if (!this.tlmAgentTweaks$refreshing) {
+            // 打开页面时即时查询一次，并以发送时刻建立计时基准，避免紧接着的渲染重复查询。
+            this.tlmAgentTweaks$lastPollNanos = System.nanoTime();
             TweakPackets.sendToServer(new RequestCompressStatePayload(this.maid.getId()));
         }
     }
@@ -103,8 +105,13 @@ public abstract class HistoryAIChatScreenMixin extends Screen implements History
     @Inject(method = "renderSummaryPanel", at = @At("TAIL"), remap = false)
     private void tlmAgentTweaks$pollCompressState(GuiGraphics graphics, CallbackInfo ci) {
         // 页面关闭后不轮询；重新打开会重新查询，不把 Screen 实例当作任务状态来源。
-        if (this.tlmAgentTweaks$running && ++this.tlmAgentTweaks$pollTicks >= tlmAgentTweaks$POLL_INTERVAL) {
-            this.tlmAgentTweaks$pollTicks = 0;
+        if (!this.tlmAgentTweaks$running) {
+            return;
+        }
+        long now = System.nanoTime();
+        // 按实际发送时刻计时，卡顿后最多补发一次，不累计推进基准。
+        if (now - this.tlmAgentTweaks$lastPollNanos >= tlmAgentTweaks$POLL_INTERVAL_NANOS) {
+            this.tlmAgentTweaks$lastPollNanos = now;
             TweakPackets.sendToServer(new RequestCompressStatePayload(this.maid.getId()));
         }
     }
