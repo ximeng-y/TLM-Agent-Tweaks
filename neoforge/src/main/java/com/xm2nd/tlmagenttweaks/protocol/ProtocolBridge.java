@@ -32,6 +32,8 @@ public final class ProtocolBridge {
     public static final String ANTHROPIC_VERSION = "2023-06-01";
 
     private static final Gson GSON = new Gson();
+    /** 站点 URL 非法时返回的安全占位地址，仅用于完成请求对象构造，不得进入实际发送路径。 */
+    private static final URI INVALID_URL_PLACEHOLDER = URI.create("http://127.0.0.1/");
     private static final Map<LLMCallback, ProtocolException> REQUEST_ERRORS =
             Collections.synchronizedMap(new WeakHashMap<>());
     /** 本轮请求是否注入过思考参数：失败侧据此决定是否给出思考设置的预设提示。 */
@@ -169,20 +171,18 @@ public final class ProtocolBridge {
         }
     }
 
-    public static URI resolveUri(LLMOpenAISite site, URI original, LLMCallback callback) {
-        if (site == null || original == null) {
-            return original;
-        }
+    /**
+     * 从站点原始地址得到最终请求 URI；解析失败时登记错误并返回占位 URI，
+     * 由 sendAsync 消费错误后转为失败 Future，不在此直接触发回调。
+     */
+    public static URI resolveUri(LLMOpenAISite site, String rawUrl, LLMCallback callback) {
         SiteProtocol protocol = protocolOf(site);
         UrlMode urlMode = urlModeOf(site);
-        if (protocol == SiteProtocol.CHAT_COMPLETIONS && urlMode == UrlMode.EXACT) {
-            return original;
-        }
         try {
-            return ProtocolUrls.resolve(protocol, urlMode, original.toString());
+            return ProtocolUrls.resolve(protocol, urlMode, rawUrl);
         } catch (ProtocolException e) {
             failRequest(callback, e);
-            return original;
+            return INVALID_URL_PLACEHOLDER;
         }
     }
 
