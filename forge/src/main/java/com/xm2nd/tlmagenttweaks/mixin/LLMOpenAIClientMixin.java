@@ -81,13 +81,8 @@ public abstract class LLMOpenAIClientMixin {
     @Redirect(method = "chat", at = @At(value = "INVOKE",
             target = "java/net/URI.create(Ljava/lang/String;)Ljava/net/URI;"))
     private URI tlmAgentTweaks$createSiteUri(String rawUrl, LLMCallback callback) {
-        try {
-            return URI.create(rawUrl);
-        } catch (IllegalArgumentException e) {
-            ProtocolBridge.failRequest(callback, new ProtocolException("Invalid LLM site URL", e));
-            // sendAsync 会消费上面的错误并返回 failedFuture，不会真的访问该占位地址。
-            return URI.create("http://127.0.0.1/");
-        }
+        // 最终请求 URI 在此一次解析完成；失败时返回占位 URI，错误由 sendAsync 转为失败 Future。
+        return ProtocolBridge.resolveUri(this.site, rawUrl, callback);
     }
 
     @Redirect(method = "chat", at = @At(value = "INVOKE",
@@ -108,13 +103,6 @@ public abstract class LLMOpenAIClientMixin {
             target = "com/google/gson/Gson.toJson(Ljava/lang/Object;)Ljava/lang/String;", ordinal = 0))
     private String tlmAgentTweaks$encodeRequest(Gson gson, Object canonicalRequest, LLMCallback callback) {
         return ProtocolBridge.encodeBody(this.site, gson, canonicalRequest, callback);
-    }
-
-    @Redirect(method = "chat", at = @At(value = "INVOKE",
-            target = "java/net/http/HttpRequest$Builder.uri(Ljava/net/URI;)Ljava/net/http/HttpRequest$Builder;"))
-    private HttpRequest.Builder tlmAgentTweaks$resolveUri(HttpRequest.Builder builder, URI original,
-                                                         LLMCallback callback) {
-        return builder.uri(ProtocolBridge.resolveUri(this.site, original, callback));
     }
 
     @Redirect(method = "chat", at = @At(value = "INVOKE",
