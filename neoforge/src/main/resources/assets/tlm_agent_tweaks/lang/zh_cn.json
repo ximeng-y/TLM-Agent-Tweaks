@@ -52,6 +52,8 @@
   "gui.tlm_agent_tweaks.stats.player.hit_rate": "缓存命中率",
   "gui.tlm_agent_tweaks.stats.cost.cny": "消费 (CNY)",
   "gui.tlm_agent_tweaks.stats.cost.usd": "消费 (USD)",
+  "gui.tlm_agent_tweaks.stats.cost.unknown": "该币种未定价，费用未知",
+  "gui.tlm_agent_tweaks.stats.cost.no_usage": "无消耗",
   "gui.tlm_agent_tweaks.stats.server.window": "粒度：%s",
 
   "gui.tlm_agent_tweaks.price.title": "模型价格设置",

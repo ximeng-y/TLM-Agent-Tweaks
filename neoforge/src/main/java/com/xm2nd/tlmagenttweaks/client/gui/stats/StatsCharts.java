@@ -7,6 +7,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -27,9 +29,8 @@ public final class StatsCharts {
     private StatsCharts() {
     }
 
-    /** 四色图例（排行与服务器视图共用） */
-    public static void renderLegend(GuiGraphics graphics, Font font, int width, int y) {
-        int x = width / 2 - 130;
+    /** 四色图例（排行与服务器视图共用）；y 为文字行顶部，返回当前行下边缘 */
+    public static int renderLegend(GuiGraphics graphics, Font font, int width, int y) {
         int[] colors = {COLOR_INPUT, COLOR_OUTPUT, COLOR_CACHE_READ, COLOR_CACHE_WRITE};
         String[] keys = {
                 "gui.tlm_agent_tweaks.stats.legend.input",
@@ -37,11 +38,50 @@ public final class StatsCharts {
                 "gui.tlm_agent_tweaks.stats.legend.cache_read",
                 "gui.tlm_agent_tweaks.stats.legend.cache_write"
         };
-        for (int i = 0; i < colors.length; i++) {
-            graphics.fill(x, y, x + 8, y + 6, colors[i]);
-            graphics.drawString(font, Component.translatable(keys[i]), x + 11, y - 1, 0xCCCCCC);
-            x += 70;
+        return renderLegendRow(graphics, font, width, y, colors, keys);
+    }
+
+    /** 费用图例：只输出启用的币种；y 为文字行顶部，返回当前行下边缘 */
+    public static int renderCostLegend(GuiGraphics graphics, Font font, int width, int y,
+                                       boolean drawCny, boolean drawUsd) {
+        List<Integer> colors = new ArrayList<>(2);
+        List<String> keys = new ArrayList<>(2);
+        if (drawCny) {
+            colors.add(COLOR_CNY);
+            keys.add("gui.tlm_agent_tweaks.stats.cost.cny");
         }
+        if (drawUsd) {
+            colors.add(COLOR_USD);
+            keys.add("gui.tlm_agent_tweaks.stats.cost.usd");
+        }
+        if (colors.isEmpty()) {
+            return y;
+        }
+        int[] colorArray = colors.stream().mapToInt(Integer::intValue).toArray();
+        return renderLegendRow(graphics, font, width, y, colorArray, keys.toArray(new String[0]));
+    }
+
+    /** 图例行统一排布：色块 8 像素、块文间距 3 像素、项间距 12 像素，按实际文字宽度整组水平居中 */
+    private static int renderLegendRow(GuiGraphics graphics, Font font, int width, int y,
+                                       int[] colors, String[] keys) {
+        Component[] labels = new Component[keys.length];
+        int totalWidth = 0;
+        for (int i = 0; i < keys.length; i++) {
+            labels[i] = Component.translatable(keys[i]);
+            totalWidth += 8 + 3 + font.width(labels[i]);
+            if (i > 0) {
+                totalWidth += 12;
+            }
+        }
+        int lineHeight = Math.max(font.lineHeight, 6);
+        int x = (width - totalWidth) / 2;
+        int blockY = y + (lineHeight - 6) / 2;
+        for (int i = 0; i < colors.length; i++) {
+            graphics.fill(x, blockY, x + 8, blockY + 6, colors[i]);
+            graphics.drawString(font, labels[i], x + 11, y, 0xCCCCCC);
+            x += 8 + 3 + font.width(labels[i]) + 12;
+        }
+        return y + lineHeight;
     }
 
     /** 横向四色堆叠条 */
