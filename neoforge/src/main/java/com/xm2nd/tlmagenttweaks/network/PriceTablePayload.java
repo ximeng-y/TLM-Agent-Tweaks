@@ -12,14 +12,31 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * S2C：模型价格表快照（不含任何密钥，纯价格数据）。
+ * S2C：价格查询、保存与清除的结果及价格快照（不含任何密钥，纯价格数据）。
  * <p>
- * 结构：siteId → model → 币种（"cny"/"usd"）→ 4 元素 double 数组
- * （输入/输出/缓存命中/缓存写入，每百万 token 单价）。
+ * 快照结构：siteId → model → 币种（"cny"/"usd"）→ 4 元素 double 数组
+ * （输入/输出/缓存命中/缓存写入，每百万 token 单价）。失败结果携带空映射，不代表成功空表。
  */
-public record PriceTablePayload(Map<String, Map<String, Map<String, double[]>>> table) implements CustomPacketPayload {
+public record PriceTablePayload(UUID requestId, int resultCode, boolean hasUnsavedChanges,
+                                Map<String, Map<String, Map<String, double[]>>> table) implements CustomPacketPayload {
+
+    /** 当前目标存在且未受加载保护，查询完成 */
+    public static final int LOADED = 0;
+    /** 本次保存已实际落盘成功 */
+    public static final int SAVED = 1;
+    /** 本次清除已实际落盘成功 */
+    public static final int CLEARED = 2;
+    /** 站点或模型为空、未保存或已删除 */
+    public static final int INVALID_MODEL = 3;
+    /** 币种或价格数值语义无效 */
+    public static final int INVALID_REQUEST = 4;
+    /** 价格文件加载失败，处于保存保护状态 */
+    public static final int BLOCKED_LOAD_FAILURE = 5;
+    /** 保存未完成（真实写盘失败或路径未初始化） */
+    public static final int WRITE_FAILED = 6;
 
     /** 每份价格固定四个字段：输入/输出/缓存命中/缓存写入 */
     private static final int PRICE_FIELD_COUNT = 4;
@@ -28,6 +45,12 @@ public record PriceTablePayload(Map<String, Map<String, Map<String, double[]>>> 
     private static final int MAX_MODELS_PER_SITE = 1024;
     private static final int MAX_CURRENCIES_PER_MODEL = 8;
 
+    public PriceTablePayload {
+        if (resultCode < LOADED || resultCode > WRITE_FAILED) {
+            throw new IllegalArgumentException("未定义的价格结果码: " + resultCode);
+        }
+    }
+
     public static final Type<PriceTablePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(TlmAgentTweaks.MOD_ID, "price_table"));
 
@@ -35,6 +58,9 @@ public record PriceTablePayload(Map<String, Map<String, Map<String, double[]>>> 
         @Override
         public PriceTablePayload decode(ByteBuf buf) {
             FriendlyByteBuf friendly = new FriendlyByteBuf(buf);
+            UUID requestId = friendly.readUUID();
+            int resultCode = friendly.readVarInt();
+            boolean hasUnsavedChanges = friendly.readBoolean();
             Map<String, Map<String, Map<String, double[]>>> table = new LinkedHashMap<>();
             int siteCount = readBoundedCount(friendly, MAX_SITES, "site");
             for (int i = 0; i < siteCount; i++) {
@@ -61,12 +87,15 @@ public record PriceTablePayload(Map<String, Map<String, Map<String, double[]>>> 
                 }
                 table.put(siteId, byModel);
             }
-            return new PriceTablePayload(table);
+            return new PriceTablePayload(requestId, resultCode, hasUnsavedChanges, table);
         }
 
         @Override
         public void encode(ByteBuf buf, PriceTablePayload payload) {
             FriendlyByteBuf friendly = new FriendlyByteBuf(buf);
+            friendly.writeUUID(payload.requestId);
+            friendly.writeVarInt(payload.resultCode);
+            friendly.writeBoolean(payload.hasUnsavedChanges);
             friendly.writeVarInt(payload.table.size());
             payload.table.forEach((siteId, byModel) -> {
                 friendly.writeUtf(siteId);

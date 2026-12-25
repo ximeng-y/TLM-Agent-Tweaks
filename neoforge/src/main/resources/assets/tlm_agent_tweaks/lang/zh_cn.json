@@ -73,6 +73,8 @@
   "gui.tlm_agent_tweaks.price.loading": "价格表加载中…",
   "gui.tlm_agent_tweaks.price.denied": "无权限：仅管理员可管理模型价格",
   "gui.tlm_agent_tweaks.price.save_site_model_first": "请先保存站点及当前模型",
+  "gui.tlm_agent_tweaks.price.unit": "价格单位：每百万 Token",
+  "gui.tlm_agent_tweaks.price.unsaved_changes": "当前价格有未写入文件的更改，重启后可能丢失",
 
   "disconnect.tlm_agent_tweaks.missing_server": "无法加入：该服务器未安装 TLM Agent Tweaks（本 mod 需要服务端支持才能工作）",
 
@@ -87,7 +89,10 @@
   "message.tlm_agent_tweaks.stats.denied": "仅管理员可查看 Token 统计",
   "message.tlm_agent_tweaks.price.saved": "已保存模型 %s 的价格",
   "message.tlm_agent_tweaks.price.cleared": "已清除模型 %s 的价格",
-  "message.tlm_agent_tweaks.price.invalid_model": "站点或模型不存在于可用列表，保存被拒绝",
+  "message.tlm_agent_tweaks.price.invalid_model": "站点或模型尚未保存，或已被删除，无法配置价格",
+  "message.tlm_agent_tweaks.price.load_blocked": "价格文件加载失败，已禁止修改；请修复文件后重新加载",
+  "message.tlm_agent_tweaks.price.write_failed": "价格保存到文件失败，本次操作尚未保存",
+  "message.tlm_agent_tweaks.price.invalid_request": "价格请求无效，请检查币种和输入值",
 
   "chat.tlm_agent_tweaks.retry": "请求失败，%s 秒后重试（第 %s/%s 次）",
   "chat.tlm_agent_tweaks.retry.rate_limited": "请求过于频繁，%s 秒后重试（第 %s/%s 次）",

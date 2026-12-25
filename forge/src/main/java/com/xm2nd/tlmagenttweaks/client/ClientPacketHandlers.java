@@ -2,6 +2,7 @@ package com.xm2nd.tlmagenttweaks.client;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.xm2nd.tlmagenttweaks.client.thinking.ThinkingDisplayCache;
+import com.xm2nd.tlmagenttweaks.client.gui.PriceConfigScreen;
 import com.xm2nd.tlmagenttweaks.client.gui.StatsEntryScreen;
 import com.xm2nd.tlmagenttweaks.network.ChatVisibilityPayload;
 import com.xm2nd.tlmagenttweaks.network.CompressHistoryResultPayload;
@@ -68,11 +69,22 @@ public final class ClientPacketHandlers {
     }
 
     public static void onPriceTable(PriceTablePayload payload) {
-        ClientPriceCache.accept(payload);
+        // 只有成功结果（含成功后的完整快照）才写入缓存；失败空映射不进缓存
+        int code = payload.resultCode();
+        if (code == PriceTablePayload.LOADED || code == PriceTablePayload.SAVED
+                || code == PriceTablePayload.CLEARED) {
+            ClientPriceCache.accept(payload);
+        }
+        if (Minecraft.getInstance().screen instanceof PriceConfigScreen screen) {
+            screen.tlmAgentTweaks$onPriceTable(payload);
+        }
     }
 
     public static void onPriceDenied(PriceDeniedPayload payload) {
         ClientPriceCache.markDenied();
+        if (Minecraft.getInstance().screen instanceof PriceConfigScreen screen) {
+            screen.tlmAgentTweaks$onPriceDenied(payload);
+        }
     }
 
     public static void onThinkingDisplay(ThinkingDisplayPayload payload) {

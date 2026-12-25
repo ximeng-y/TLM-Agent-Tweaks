@@ -7,16 +7,19 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.UUID;
+
 /**
  * C2S：保存某站点某模型某币种的价格（仅管理员）。
  *
- * @param siteId   站点 id（服务端会校验其存在）
- * @param model    模型 id（服务端会校验其存在于管理员配置的站点模型表）
- * @param currency 币种："cny" 或 "usd"
- * @param values   4 元素价格（每百万 token）：输入/输出/缓存命中/缓存写入；clear=true 时忽略
- * @param clear    true 表示清除该币种配置
+ * @param requestId 本次请求标识，用于页面匹配回包
+ * @param siteId    站点 id（服务端会校验其存在）
+ * @param model     模型 id（服务端会校验其存在于管理员配置的站点模型表）
+ * @param currency  币种："cny" 或 "usd"
+ * @param values    4 元素价格（每百万 token）：输入/输出/缓存命中/缓存写入；clear=true 时忽略
+ * @param clear     true 表示清除该币种配置
  */
-public record SaveModelPricePayload(String siteId, String model, String currency,
+public record SaveModelPricePayload(UUID requestId, String siteId, String model, String currency,
                                     double[] values, boolean clear) implements CustomPacketPayload {
 
     public SaveModelPricePayload {
@@ -34,6 +37,7 @@ public record SaveModelPricePayload(String siteId, String model, String currency
         @Override
         public SaveModelPricePayload decode(ByteBuf buf) {
             FriendlyByteBuf friendly = new FriendlyByteBuf(buf);
+            UUID requestId = friendly.readUUID();
             String siteId = friendly.readUtf();
             String model = friendly.readUtf();
             String currency = friendly.readUtf();
@@ -45,12 +49,13 @@ public record SaveModelPricePayload(String siteId, String model, String currency
                     values[i] = friendly.readDouble();
                 }
             }
-            return new SaveModelPricePayload(siteId, model, currency, values, clear);
+            return new SaveModelPricePayload(requestId, siteId, model, currency, values, clear);
         }
 
         @Override
         public void encode(ByteBuf buf, SaveModelPricePayload payload) {
             FriendlyByteBuf friendly = new FriendlyByteBuf(buf);
+            friendly.writeUUID(payload.requestId);
             friendly.writeUtf(payload.siteId);
             friendly.writeUtf(payload.model);
             friendly.writeUtf(payload.currency);
