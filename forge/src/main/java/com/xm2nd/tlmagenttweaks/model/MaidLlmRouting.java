@@ -40,7 +40,8 @@ public final class MaidLlmRouting {
         String effectivePreferredSite = StringUtils.isBlank(preferredSiteId)
                 ? DefaultLLMSite.DEEPSEEK.id() : preferredSiteId;
         LLMSite preferredSite = AvailableSites.getLLMSite(effectivePreferredSite);
-        if (preferredSite != null && preferredSite.enabled()) {
+        if (preferredSite != null && preferredSite.enabled()
+                && !isUnconfiguredDefaultDeepSeek(preferredSite)) {
             Selection selection = preferredSelection(preferredSite, preferredModelId);
             if (selection != null) {
                 return selection;
